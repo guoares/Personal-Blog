@@ -1,0 +1,177 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { Edit3, ExternalLink, PenSquare, Pin, Share2, Trash2, Video } from 'lucide-react';
+import type { Post } from '@/lib/types';
+import { formatDateCN, formatDateShort } from '@/lib/html';
+import { WeChatShareModal } from '@/components/WeChatShareModal';
+
+export default function AdminPostsPage() {
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [filter, setFilter] = useState<'all' | 'published' | 'draft'>('all');
+  const [sharePost, setSharePost] = useState<Post | null>(null);
+  const [siteName, setSiteName] = useState('暖灯札记');
+  const [siteUrl, setSiteUrl] = useState('https://www.bh9fdz.cn');
+
+  const loadPosts = async () => {
+    const q = filter === 'all' ? '' : `?status=${filter}`;
+    const res = await fetch(`/api/admin/posts${q}`, { cache: 'no-store' });
+    const data = await res.json();
+    setPosts(data.posts || []);
+  };
+
+  useEffect(() => {
+    loadPosts();
+  }, [filter]);
+
+  useEffect(() => {
+    fetch('/api/admin/settings')
+      .then((r) => r.json())
+      .then((d) => {
+        if (d.settings?.site_name) setSiteName(d.settings.site_name);
+        if (d.settings?.site_url) setSiteUrl(d.settings.site_url);
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleDelete = async (id: number, title: string) => {
+    if (!window.confirm(`确定要删除文章「${title}」吗？删除后无法恢复。`)) return;
+    await fetch(`/api/admin/posts/${id}`, { method: 'DELETE' });
+    loadPosts();
+  };
+
+  return (
+    <div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, marginBottom: 20 }}>
+        <div>
+          <h1 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.5rem' }}>文章管理</h1>
+          <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>
+            随时编辑、发布文章，或一键生成朋友圈分享海报
+          </p>
+        </div>
+        <Link href="/admin/posts/new" className="btn btn-primary">
+          <PenSquare size={16} />
+          <span>写新文章</span>
+        </Link>
+      </div>
+
+      <div style={{ display: 'flex', gap: 8, marginBottom: 18 }}>
+        {[
+          { k: 'all', label: '全部' },
+          { k: 'published', label: '已发布' },
+          { k: 'draft', label: '草稿箱' },
+        ].map((tab) => (
+          <button
+            key={tab.k}
+            type="button"
+            className={`pill ${filter === tab.k ? 'active' : ''}`}
+            onClick={() => setFilter(tab.k as 'all' | 'published' | 'draft')}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {posts.length === 0 ? (
+          <div className="admin-card" style={{ textAlign: 'center', padding: 42, color: 'var(--text-muted)' }}>
+            暂无文章，点击右上角「写新文章」开始创作吧。
+          </div>
+        ) : (
+          posts.map((p) => (
+            <div
+              key={p.id}
+              className="admin-card"
+              style={{
+                padding: '16px 18px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 14,
+              }}
+            >
+              <div style={{ minWidth: 220, flex: 1 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+                  <span className={`badge ${p.status === 'published' ? 'badge-accent' : ''}`}>
+                    {p.status === 'published' ? '已发布' : '草稿'}
+                  </span>
+                  {p.is_pinned ? (
+                    <span className="badge">
+                      <Pin size={11} /> 置顶
+                    </span>
+                  ) : null}
+                  {p.category_name && <span className="badge">{p.category_name}</span>}
+                  {p.has_video ? (
+                    <span className="badge badge-video">
+                      <Video size={11} /> 含视频
+                    </span>
+                  ) : null}
+                </div>
+                <div style={{ fontFamily: 'var(--font-serif)', fontWeight: 700, fontSize: '1.05rem', marginBottom: 4 }}>
+                  {p.title}
+                </div>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                  更新于 {formatDateShort(p.updated_at)} · {p.views} 阅读 · {p.likes} 点赞 · {p.comment_count || 0} 评论
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                {p.status === 'published' && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => setSharePost(p)}
+                    >
+                      <Share2 size={14} />
+                      <span>发朋友圈</span>
+                    </button>
+                    <Link
+                      href={`/posts/${encodeURIComponent(p.slug)}`}
+                      target="_blank"
+                      className="btn btn-soft btn-sm"
+                    >
+                      <ExternalLink size={14} />
+                      <span>查看</span>
+                    </Link>
+                  </>
+                )}
+                <Link href={`/admin/posts/${p.id}`} className="btn btn-soft btn-sm">
+                  <Edit3 size={14} />
+                  <span>编辑</span>
+                </Link>
+                <button
+                  type="button"
+                  className="btn btn-danger btn-sm"
+                  onClick={() => handleDelete(p.id, p.title)}
+                >
+                  <Trash2 size={14} />
+                  <span>删除</span>
+                </button>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {sharePost && (
+        <WeChatShareModal
+          open={true}
+          onClose={() => setSharePost(null)}
+          title={sharePost.title}
+          excerpt={sharePost.excerpt}
+          coverImage={sharePost.cover_image}
+          articleUrl={
+            typeof window !== 'undefined'
+              ? `${window.location.origin}/posts/${encodeURIComponent(sharePost.slug)}`
+              : `${siteUrl.replace(/\/+$/, '')}/posts/${encodeURIComponent(sharePost.slug)}`
+          }
+          siteName={siteName}
+          dateLabel={formatDateCN(sharePost.published_at)}
+        />
+      )}
+    </div>
+  );
+}

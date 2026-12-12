@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { CheckCircle2, ExternalLink, Image as ImageIcon, Save, Send, Share2 } from 'lucide-react';
-import type { Category, Post } from '@/lib/types';
+import type { Post } from '@/lib/types';
 import { formatDateCN } from '@/lib/html';
 import { RichTextEditor } from './RichTextEditor';
 import { WeChatShareModal } from '@/components/WeChatShareModal';
@@ -17,9 +17,8 @@ export function PostEditorForm({ initialPost }: PostEditorFormProps) {
   const router = useRouter();
   const coverInputRef = useRef<HTMLInputElement>(null);
 
-  const [categories, setCategories] = useState<Category[]>([]);
   const [siteName, setSiteName] = useState('暖灯札记');
-  const [siteUrl, setSiteUrl] = useState('https://www.bh9fdz.cn');
+  const [siteUrl, setSiteUrl] = useState('https://blog.bh9fdz.cn');
 
   const [postId, setPostId] = useState<number | null>(initialPost?.id || null);
   const [title, setTitle] = useState(initialPost?.title || '');
@@ -27,7 +26,6 @@ export function PostEditorForm({ initialPost }: PostEditorFormProps) {
   const [excerpt, setExcerpt] = useState(initialPost?.excerpt || '');
   const [coverImage, setCoverImage] = useState(initialPost?.cover_image || '');
   const [contentHtml, setContentHtml] = useState(initialPost?.content_html || '');
-  const [categoryId, setCategoryId] = useState<string>(initialPost?.category_id ? String(initialPost.category_id) : '');
   const [tagsText, setTagsText] = useState((initialPost?.tags || []).join('，'));
   const [isPinned, setIsPinned] = useState(Boolean(initialPost?.is_pinned));
   const [status, setStatus] = useState<'draft' | 'published'>(initialPost?.status || 'draft');
@@ -39,10 +37,6 @@ export function PostEditorForm({ initialPost }: PostEditorFormProps) {
   const [shareOpen, setShareOpen] = useState(false);
 
   useEffect(() => {
-    fetch('/api/admin/categories')
-      .then((r) => r.json())
-      .then((d) => setCategories(d.categories || []))
-      .catch(() => {});
     fetch('/api/admin/settings')
       .then((r) => r.json())
       .then((d) => {
@@ -88,7 +82,6 @@ export function PostEditorForm({ initialPost }: PostEditorFormProps) {
         excerpt: excerpt.trim(),
         cover_image: coverImage.trim(),
         content_html: contentHtml,
-        category_id: categoryId ? Number(categoryId) : null,
         tags: tagsText,
         is_pinned: isPinned,
         status: targetStatus,
@@ -141,7 +134,7 @@ export function PostEditorForm({ initialPost }: PostEditorFormProps) {
             {postId ? '编辑文章' : '写新文章'}
           </h1>
           <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>
-            像写公众号一样自由排版，支持插图与插入手机短视频
+            文字、照片与视频均在这里统一发布，上传视频会自动高清压缩
           </p>
         </div>
 
@@ -223,32 +216,17 @@ export function PostEditorForm({ initialPost }: PostEditorFormProps) {
           style={{ fontSize: '1.25rem', fontFamily: 'var(--font-serif)', fontWeight: 700, padding: '14px 16px' }}
         />
 
-        <div className="form-grid">
-          <div>
-            <label style={{ display: 'block', fontSize: '0.84rem', color: 'var(--text-muted)', marginBottom: 6 }}>
-              所属栏目
-            </label>
-            <select className="select" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-              <option value="">暂不分类</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div>
-            <label style={{ display: 'block', fontSize: '0.84rem', color: 'var(--text-muted)', marginBottom: 6 }}>
-              文章标签（用逗号分隔，例如：随笔，旅行，摄影）
-            </label>
-            <input
-              type="text"
-              className="input"
-              placeholder="例如：生活记录，读书，短视频"
-              value={tagsText}
-              onChange={(e) => setTagsText(e.target.value)}
-            />
-          </div>
+        <div>
+          <label style={{ display: 'block', fontSize: '0.84rem', color: 'var(--text-muted)', marginBottom: 6 }}>
+            文章标签（用逗号分隔，选填，例如：随笔，旅行，视频）
+          </label>
+          <input
+            type="text"
+            className="input"
+            placeholder="例如：生活记录，随笔，旅行"
+            value={tagsText}
+            onChange={(e) => setTagsText(e.target.value)}
+          />
         </div>
 
         <div>

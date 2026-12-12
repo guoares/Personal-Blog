@@ -17,7 +17,7 @@ export const viewport: Viewport = {
 
 export async function generateMetadata(): Promise<Metadata> {
   const settings = getSiteSettings();
-  const baseUrl = (settings.site_url || 'https://www.bh9fdz.cn').replace(/\/+$/, '');
+  const baseUrl = (settings.site_url || 'https://blog.bh9fdz.cn').replace(/\/+$/, '');
   return {
     title: {
       default: `${settings.site_name} — ${settings.site_subtitle}`,

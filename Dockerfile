@@ -19,7 +19,7 @@ ENV NODE_ENV=production \
     HOSTNAME="0.0.0.0" \
     DATA_DIR="/app/data"
 
-RUN mkdir -p /app/data/uploads
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/* && mkdir -p /app/data/uploads
 
 COPY --from=builder /app/public ./public
 COPY --from=builder /app/.next/standalone ./

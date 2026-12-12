@@ -40,7 +40,7 @@ export async function PUT(req: NextRequest) {
   `).run(
     String(body.site_name ?? current.site_name).trim() || '暖灯札记',
     String(body.site_subtitle ?? current.site_subtitle).trim(),
-    String(body.site_url ?? current.site_url).trim() || 'https://www.bh9fdz.cn',
+    String(body.site_url ?? current.site_url).trim() || 'https://blog.bh9fdz.cn',
     String(body.blogger_name ?? current.blogger_name).trim() || 'BH9FDZ',
     String(body.blogger_bio ?? current.blogger_bio).trim(),
     String(body.blogger_avatar ?? current.blogger_avatar).trim() || '/images/seed/avatar.jpg',

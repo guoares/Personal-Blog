@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Edit3, ExternalLink, PenSquare, Pin, Share2, Trash2, Video } from 'lucide-react';
+import { Edit3, ExternalLink, PenSquare, Pin, Share2, Trash2 } from 'lucide-react';
 import type { Post } from '@/lib/types';
 import { formatDateCN, formatDateShort } from '@/lib/html';
 import { WeChatShareModal } from '@/components/WeChatShareModal';
@@ -12,7 +12,7 @@ export default function AdminPostsPage() {
   const [filter, setFilter] = useState<'all' | 'published' | 'draft'>('all');
   const [sharePost, setSharePost] = useState<Post | null>(null);
   const [siteName, setSiteName] = useState('暖灯札记');
-  const [siteUrl, setSiteUrl] = useState('https://www.bh9fdz.cn');
+  const [siteUrl, setSiteUrl] = useState('https://blog.bh9fdz.cn');
 
   const loadPosts = async () => {
     const q = filter === 'all' ? '' : `?status=${filter}`;
@@ -100,12 +100,6 @@ export default function AdminPostsPage() {
                   {p.is_pinned ? (
                     <span className="badge">
                       <Pin size={11} /> 置顶
-                    </span>
-                  ) : null}
-                  {p.category_name && <span className="badge">{p.category_name}</span>}
-                  {p.has_video ? (
-                    <span className="badge badge-video">
-                      <Video size={11} /> 含视频
                     </span>
                   ) : null}
                 </div>

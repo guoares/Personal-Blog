@@ -5,10 +5,10 @@ export const dynamic = 'force-dynamic';
 
 export async function GET() {
   const settings = getSiteSettings();
-  const baseUrl = (settings.site_url || 'https://www.bh9fdz.cn').replace(/\/+$/, '');
+  const baseUrl = (settings.site_url || 'https://blog.bh9fdz.cn').replace(/\/+$/, '');
   const posts = getPublishedPosts();
 
-  const staticPages = ['', '/archive', '/gallery', '/about'];
+  const staticPages = ['', '/about'];
   const urls = [
     ...staticPages.map(
       (p) => `  <url><loc>${baseUrl}${p}</loc><changefreq>weekly</changefreq><priority>${p === '' ? '1.0' : '0.8'}</priority></url>`

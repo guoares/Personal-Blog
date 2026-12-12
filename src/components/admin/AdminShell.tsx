@@ -6,8 +6,6 @@ import { usePathname } from 'next/navigation';
 import {
   ExternalLink,
   FileText,
-  FolderOpen,
-  Image as ImageIcon,
   LayoutDashboard,
   Link2,
   Lock,
@@ -21,8 +19,6 @@ const ADMIN_NAV = [
   { href: '/admin', label: '概览看板', icon: LayoutDashboard },
   { href: '/admin/posts/new', label: '写新文章', icon: PenSquare },
   { href: '/admin/posts', label: '文章管理', icon: FileText },
-  { href: '/admin/categories', label: '栏目分类', icon: FolderOpen },
-  { href: '/admin/gallery', label: '光影与视频', icon: ImageIcon },
   { href: '/admin/links', label: '友站链接', icon: Link2 },
   { href: '/admin/comments', label: '读者评论', icon: MessageSquare },
   { href: '/admin/settings', label: '网站设置与备份', icon: Settings },

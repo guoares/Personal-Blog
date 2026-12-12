@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Download, Film, Link2, PenSquare, Video } from 'lucide-react';
+import { Download, Link2, PenSquare } from 'lucide-react';
 import { formatDateShort } from '@/lib/html';
 
 interface OverviewData {
@@ -57,7 +57,7 @@ export default function AdminDashboardPage() {
         <div>
           <h1 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.6rem' }}>欢迎回来</h1>
           <p style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
-            这里是你的一站式零代码创作与网站管理中心
+            图文与视频文章均在这里统一创作与管理
           </p>
         </div>
 
@@ -65,10 +65,6 @@ export default function AdminDashboardPage() {
           <Link href="/admin/posts/new" className="btn btn-primary">
             <PenSquare size={16} />
             <span>写新文章</span>
-          </Link>
-          <Link href="/admin/gallery" className="btn btn-soft">
-            <Film size={16} />
-            <span>发照片/视频</span>
           </Link>
           <Link href="/admin/links" className="btn btn-soft">
             <Link2 size={16} />
@@ -110,10 +106,8 @@ export default function AdminDashboardPage() {
           </div>
         </div>
         <div className="stat-card">
-          <div className="stat-label">光影与友站</div>
-          <div className="stat-value">
-            {data.stats.gallery_count} / {data.stats.link_count}
-          </div>
+          <div className="stat-label">友站链接</div>
+          <div className="stat-value">{data.stats.link_count}</div>
         </div>
       </div>
 
@@ -141,9 +135,8 @@ export default function AdminDashboardPage() {
                 }}
               >
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 600, fontSize: '0.93rem', display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.title}</span>
-                    {p.has_video ? <Video size={13} style={{ color: 'var(--success)', flexShrink: 0 }} /> : null}
+                  <div style={{ fontWeight: 600, fontSize: '0.93rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {p.title}
                   </div>
                   <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 2 }}>
                     {p.status === 'published' ? '已发布' : '草稿'} · {p.views} 阅读 · {p.likes} 赞

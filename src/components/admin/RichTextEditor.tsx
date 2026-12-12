@@ -14,6 +14,7 @@ import {
   AlignCenter,
   AlignLeft,
   Bold,
+  CheckCircle2,
   Film,
   Heading2,
   Heading3,
@@ -26,6 +27,7 @@ import {
   Quote,
   Underline as UnderlineIcon,
   Upload,
+  X,
 } from 'lucide-react';
 
 // Custom TipTap Video Node for native HTML5 video playback inside articles
@@ -37,6 +39,7 @@ const VideoNode = Node.create({
   addAttributes() {
     return {
       src: { default: null },
+      poster: { default: null },
       controls: { default: true },
       playsinline: { default: true },
       preload: { default: 'metadata' },
@@ -63,20 +66,83 @@ interface RichTextEditorProps {
   placeholder?: string;
 }
 
+interface UploadResult {
+  url: string;
+  posterUrl?: string;
+  media_type: 'image' | 'video';
+}
+
+function formatMB(bytes: number): string {
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function RichTextEditor({
   value,
   onChange,
-  placeholder = '在这里开始写作吧…… 支持直接拖拽或 Ctrl+V 粘贴照片，也可以点击上方按钮上传插入视频。',
+  placeholder = '在这里开始写作吧…… 支持直接拖拽或 Ctrl+V 粘贴照片，也可以点击上方按钮上传视频（自动高清压缩）。',
 }: RichTextEditorProps) {
   const imageInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState<'image' | 'video' | null>(null);
+  const [compressProgress, setCompressProgress] = useState<number | null>(null);
+  const [statusLabel, setStatusLabel] = useState('');
+  const [uploadNotice, setUploadNotice] = useState('');
   const [uploadError, setUploadError] = useState('');
 
-  const uploadMedia = async (file: File): Promise<{ url: string; media_type: 'image' | 'video' } | null> => {
+  const pollVideoJob = async (jobId: string): Promise<UploadResult | null> => {
+    for (let i = 0; i < 600; i += 1) {
+      await new Promise((r) => setTimeout(r, 1200));
+      const res = await fetch(`/api/admin/upload/status?job_id=${encodeURIComponent(jobId)}`, {
+        cache: 'no-store',
+      });
+      if (!res.ok) {
+        setUploadError('查询视频压缩进度失败');
+        return null;
+      }
+      const data = await res.json();
+      const job = data.job;
+      if (!job) {
+        setUploadError('视频压缩任务状态丢失');
+        return null;
+      }
+      if (job.status === 'queued') {
+        setCompressProgress(Math.max(1, job.progress || 1));
+        setStatusLabel('排队等待高清压缩中...');
+      } else if (job.status === 'processing') {
+        setCompressProgress(job.progress || 5);
+        setStatusLabel(`正在高清压缩视频（${job.progress || 5}%），压缩完成后自动插入文章...`);
+      } else if (job.status === 'done' && job.url) {
+        setCompressProgress(100);
+        if (job.originalSize && job.compressedSize && job.compressedSize < job.originalSize) {
+          const savedPct = Math.round(((job.originalSize - job.compressedSize) / job.originalSize) * 100);
+          setUploadNotice(
+            `视频压缩完成：${formatMB(job.originalSize)} → ${formatMB(job.compressedSize)}（节省 ${savedPct}%），已自动插入文章！`
+          );
+        } else {
+          setUploadNotice('视频已优化处理并自动插入文章！');
+        }
+        return {
+          url: job.url,
+          posterUrl: job.posterUrl || undefined,
+          media_type: 'video',
+        };
+      } else if (job.status === 'error') {
+        setUploadError(job.error || '视频处理失败');
+        return null;
+      }
+    }
+    setUploadError('视频压缩超时，请尝试上传更短的视频');
+    return null;
+  };
+
+  const uploadMedia = async (file: File): Promise<UploadResult | null> => {
     setUploadError('');
+    setUploadNotice('');
+    setCompressProgress(null);
     const isVideo = file.type.startsWith('video/') || /\.(mp4|webm|mov|m4v)$/i.test(file.name);
     setUploading(isVideo ? 'video' : 'image');
+    setStatusLabel(isVideo ? '正在上传视频文件，请保持页面不要关闭...' : '正在上传图片...');
+
     try {
       const fd = new FormData();
       fd.append('file', file);
@@ -86,12 +152,21 @@ export function RichTextEditor({
         setUploadError(data.error || '上传失败，请检查文件格式和大小');
         return null;
       }
+
+      if (data.processing && data.job_id) {
+        setCompressProgress(2);
+        setStatusLabel('上传完成，开始高清压缩视频...');
+        return await pollVideoJob(data.job_id);
+      }
+
       return { url: data.url, media_type: data.media_type };
     } catch {
       setUploadError('上传失败，请检查网络连接');
       return null;
     } finally {
       setUploading(null);
+      setCompressProgress(null);
+      setStatusLabel('');
     }
   };
 
@@ -143,7 +218,10 @@ export function RichTextEditor({
               editor
                 .chain()
                 .focus()
-                .insertContent({ type: 'video', attrs: { src: uploaded.url } })
+                .insertContent({
+                  type: 'video',
+                  attrs: { src: uploaded.url, poster: uploaded.posterUrl || null },
+                })
                 .run();
             } else {
               editor.chain().focus().setImage({ src: uploaded.url }).run();
@@ -177,14 +255,17 @@ export function RichTextEditor({
       editor
         .chain()
         .focus()
-        .insertContent({ type: 'video', attrs: { src: uploaded.url } })
+        .insertContent({
+          type: 'video',
+          attrs: { src: uploaded.url, poster: uploaded.posterUrl || null },
+        })
         .run();
     }
   };
 
   const insertLink = () => {
     const prev = editor.getAttributes('link').href || '';
-    const url = window.prompt('请输入要跳转的网址（例如 https://www.bh9fdz.cn）：', prev);
+    const url = window.prompt('请输入要跳转的网址（例如 https://blog.bh9fdz.cn）：', prev);
     if (url === null) return;
     if (url.trim() === '') {
       editor.chain().focus().unsetLink().run();
@@ -317,7 +398,7 @@ export function RichTextEditor({
           disabled={uploading !== null}
         >
           {uploading === 'video' ? <Upload size={15} /> : <Film size={15} />}
-          <span>{uploading === 'video' ? '视频上传中...' : '插入视频'}</span>
+          <span>{uploading === 'video' ? '视频处理中...' : '插入视频'}</span>
         </button>
 
         <input
@@ -330,11 +411,65 @@ export function RichTextEditor({
         <input
           ref={videoInputRef}
           type="file"
-          accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov"
+          accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v"
           onChange={handleVideoPick}
           style={{ display: 'none' }}
         />
       </div>
+
+      {uploading === 'video' && (
+        <div
+          style={{
+            padding: '10px 14px',
+            background: 'var(--bg-soft)',
+            borderBottom: '1px solid var(--border)',
+            fontSize: '0.86rem',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6, color: 'var(--text)' }}>
+            <span>{statusLabel}</span>
+            {compressProgress !== null && <strong style={{ color: 'var(--accent)' }}>{compressProgress}%</strong>}
+          </div>
+          <div style={{ height: 6, borderRadius: 999, background: 'var(--border)', overflow: 'hidden' }}>
+            <div
+              style={{
+                height: '100%',
+                width: `${compressProgress ?? 15}%`,
+                background: 'var(--accent)',
+                transition: 'width 0.3s ease',
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {uploadNotice && (
+        <div
+          style={{
+            padding: '8px 14px',
+            background: 'rgba(47,125,87,0.12)',
+            color: 'var(--success)',
+            fontSize: '0.86rem',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+          }}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <CheckCircle2 size={15} />
+            {uploadNotice}
+          </span>
+          <button
+            type="button"
+            onClick={() => setUploadNotice('')}
+            style={{ background: 'transparent', border: 0, cursor: 'pointer', color: 'inherit' }}
+            aria-label="关闭提示"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
 
       {uploadError && (
         <div style={{ padding: '8px 14px', background: 'rgba(192,57,43,0.1)', color: 'var(--danger)', fontSize: '0.86rem' }}>

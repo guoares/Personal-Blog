@@ -1,7 +1,7 @@
 import React from 'react';
 import Link from 'next/link';
-import { ArrowUpRight, Calendar, Eye, Heart, Link2, MessageCircle, Pin, Video } from 'lucide-react';
-import { getFriendLinks, getPublishedPosts, getSiteSettings } from '@/lib/db';
+import { ArrowUpRight, Calendar, Eye, Flame, Heart, Link2, MessageCircle, Pin } from 'lucide-react';
+import { getFriendLinks, getPopularPosts, getPublishedPosts, getSiteSettings } from '@/lib/db';
 import { estimateReadingMinutes, formatDateShort } from '@/lib/html';
 
 export const dynamic = 'force-dynamic';
@@ -16,53 +16,37 @@ export default async function HomePage({
   const posts = getPublishedPosts({
     tag: params.tag || undefined,
   });
+  const popularPosts = getPopularPosts(10);
   const friendLinks = getFriendLinks(true);
 
   return (
     <div className="container">
-      <div className={`home-layout ${friendLinks.length === 0 ? 'no-sidebar' : ''}`}>
-        {/* Left Sidebar: Friend Links (Sticky on Desktop, Stacked Below on Mobile) */}
-        {friendLinks.length > 0 && (
-          <aside className="friends-sidebar" aria-label="友站链接">
-            <div className="friends-sidebar-header">
-              <Link2 size={17} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-              <span>友站与常用链接</span>
+      <div className={`home-layout ${popularPosts.length === 0 ? 'no-sidebar' : ''}`}>
+        {/* Left Sidebar: Popular Articles Sorted by Reading Count (Sticky on Desktop, Below Feed on Mobile) */}
+        {popularPosts.length > 0 && (
+          <aside className="popular-sidebar" aria-label="热门阅读">
+            <div className="popular-sidebar-header">
+              <Flame size={17} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+              <span>热门阅读</span>
             </div>
-            <div className="friends-sidebar-list">
-              {friendLinks.map((link) => {
-                const isImgIcon = link.icon && (link.icon.startsWith('/') || link.icon.startsWith('http'));
-                return (
-                  <a
-                    key={link.id}
-                    href={link.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="friend-card"
-                  >
-                    <div className="friend-icon">
-                      {isImgIcon ? (
-                        <img src={link.icon} alt={link.name} />
-                      ) : (
-                        <span>{link.icon || link.name.slice(0, 1)}</span>
-                      )}
+            <div className="popular-list">
+              {popularPosts.map((p, idx) => (
+                <Link key={p.id} href={`/posts/${encodeURIComponent(p.slug)}`} className="popular-item">
+                  <span className={`popular-rank ${idx < 3 ? 'top' : ''}`}>{idx + 1}</span>
+                  <div className="popular-info">
+                    <div className="popular-title">{p.title}</div>
+                    <div className="popular-meta">
+                      <span>{p.views} 阅读</span>
+                      {p.likes > 0 && <span>· {p.likes} 赞</span>}
                     </div>
-                    <div className="friend-info">
-                      <div className="friend-name">
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {link.name}
-                        </span>
-                        <ArrowUpRight size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
-                      </div>
-                      {link.description && <div className="friend-desc">{link.description}</div>}
-                    </div>
-                  </a>
-                );
-              })}
+                  </div>
+                </Link>
+              ))}
             </div>
           </aside>
         )}
 
-        {/* Main Column: Blogger Card + Chronological Posts Feed (No Section/Category Splits) */}
+        {/* Main Column: Blogger Card + Chronological Posts Feed */}
         <div className="home-main">
           <section className="hero-section">
             <div className="hero-card">
@@ -108,20 +92,12 @@ export default async function HomePage({
                   >
                     <div className="post-card-body">
                       <div>
-                        {(post.is_pinned || post.has_video) ? (
+                        {post.is_pinned ? (
                           <div className="post-badges">
-                            {post.is_pinned ? (
-                              <span className="badge badge-accent">
-                                <Pin size={12} />
-                                <span>置顶精选</span>
-                              </span>
-                            ) : null}
-                            {post.has_video ? (
-                              <span className="badge badge-video">
-                                <Video size={12} />
-                                <span>含视频</span>
-                              </span>
-                            ) : null}
+                            <span className="badge badge-accent">
+                              <Pin size={12} />
+                              <span>置顶精选</span>
+                            </span>
                           </div>
                         ) : null}
                         <h2 className="post-card-title">{post.title}</h2>
@@ -161,6 +137,50 @@ export default async function HomePage({
           </section>
         </div>
       </div>
+
+      {/* Friend Links at the Bottom of Homepage */}
+      {friendLinks.length > 0 && (
+        <section className="friends-section" aria-label="友站链接">
+          <div className="section-heading">
+            <h2>
+              <Link2 size={18} style={{ color: 'var(--accent)' }} />
+              <span>友站与常用链接</span>
+            </h2>
+            <span>常去逛逛的好地方</span>
+          </div>
+          <div className="friends-grid">
+            {friendLinks.map((link) => {
+              const isImgIcon = link.icon && (link.icon.startsWith('/') || link.icon.startsWith('http'));
+              return (
+                <a
+                  key={link.id}
+                  href={link.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="friend-card"
+                >
+                  <div className="friend-icon">
+                    {isImgIcon ? (
+                      <img src={link.icon} alt={link.name} />
+                    ) : (
+                      <span>{link.icon || link.name.slice(0, 1)}</span>
+                    )}
+                  </div>
+                  <div className="friend-info">
+                    <div className="friend-name">
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {link.name}
+                      </span>
+                      <ArrowUpRight size={14} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                    </div>
+                    {link.description && <div className="friend-desc">{link.description}</div>}
+                  </div>
+                </a>
+              );
+            })}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

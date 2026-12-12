@@ -2,7 +2,7 @@ import React from 'react';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { ArrowLeft, Calendar, Clock, Eye, Tag, Video } from 'lucide-react';
+import { ArrowLeft, Calendar, Clock, Eye, Tag } from 'lucide-react';
 import { getAdjacentPosts, getApprovedComments, getPostBySlug, getSiteSettings } from '@/lib/db';
 import { estimateReadingMinutes, formatDateCN, processHtmlWithToc } from '@/lib/html';
 import { ArticleReaderClient } from '@/components/ArticleReaderClient';
@@ -22,7 +22,7 @@ export async function generateMetadata({
     return { title: '文章未找到' };
   }
 
-  const baseUrl = (settings.site_url || 'https://www.bh9fdz.cn').replace(/\/+$/, '');
+  const baseUrl = (settings.site_url || 'https://blog.bh9fdz.cn').replace(/\/+$/, '');
   const cover = post.cover_image || settings.blogger_avatar || '/images/seed/avatar.jpg';
   const absoluteCover = cover.startsWith('http') ? cover : `${baseUrl}${cover}`;
 
@@ -78,20 +78,6 @@ export default async function PostDetailPage({
         </div>
 
         <header className="article-header">
-          <div className="post-badges">
-            {post.category_name && (
-              <Link href={`/?category=${encodeURIComponent(post.category_slug || '')}`} className="badge badge-accent">
-                {post.category_name}
-              </Link>
-            )}
-            {post.has_video ? (
-              <span className="badge badge-video">
-                <Video size={12} />
-                <span>含视频内容</span>
-              </span>
-            ) : null}
-          </div>
-
           <h1 className="article-title">{post.title}</h1>
 
           <div className="article-meta">

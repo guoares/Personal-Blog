@@ -1,15 +1,18 @@
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import { Readable } from 'stream';
+import { pipeline } from 'stream/promises';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAdminSession } from '@/lib/auth';
 import { getDb, getMediaFiles, getUploadsDir } from '@/lib/db';
+import { enqueueVideoCompression } from '@/lib/video';
 
 const ALLOWED_IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif']);
 const ALLOWED_VIDEO_EXT = new Set(['.mp4', '.webm', '.mov', '.m4v']);
 
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024; // 25MB
-const MAX_VIDEO_BYTES = 200 * 1024 * 1024; // 200MB
+const MAX_VIDEO_BYTES = 300 * 1024 * 1024; // 300MB
 
 export async function GET() {
   const session = await getAdminSession();
@@ -56,7 +59,7 @@ export async function POST(req: NextRequest) {
   const maxSize = isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
   if (file.size > maxSize) {
     return NextResponse.json(
-      { error: isVideo ? '视频文件不能超过 200MB' : '图片文件不能超过 25MB' },
+      { error: isVideo ? '视频文件不能超过 300MB' : '图片文件不能超过 25MB' },
       { status: 400 }
     );
   }
@@ -68,24 +71,43 @@ export async function POST(req: NextRequest) {
     fs.mkdirSync(subDir, { recursive: true });
   }
 
-  const uniqueName = `${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}${ext}`;
+  // Stream file directly to disk to keep VPS memory flat
+  const prefix = isVideo ? 'raw-' : '';
+  const uniqueName = `${prefix}${Date.now().toString(36)}-${crypto.randomBytes(4).toString('hex')}${ext}`;
   const targetPath = path.join(subDir, uniqueName);
-  const buffer = Buffer.from(await file.arrayBuffer());
-  fs.writeFileSync(targetPath, buffer);
+  const nodeStream = Readable.fromWeb(file.stream() as unknown as import('stream/web').ReadableStream);
+  await pipeline(nodeStream, fs.createWriteStream(targetPath));
+
+  if (isVideo) {
+    const job = enqueueVideoCompression({
+      rawPath: targetPath,
+      ym,
+      originalName,
+      mimeType: file.type || 'video/mp4',
+      originalSize: file.size,
+    });
+    return NextResponse.json(
+      {
+        processing: true,
+        job_id: job.id,
+        media_type: 'video',
+        original_size: file.size,
+      },
+      { status: 202 }
+    );
+  }
 
   const publicUrl = `/uploads/${ym}/${uniqueName}`;
-  const mediaType = isVideo ? 'video' : 'image';
   const db = getDb();
   const res = db
     .prepare(`
       INSERT INTO media_files (filename, original_name, mime_type, media_type, size, url, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, 'image', ?, ?, ?)
     `)
     .run(
       `${ym}/${uniqueName}`,
       originalName,
-      file.type || (isVideo ? 'video/mp4' : 'image/jpeg'),
-      mediaType,
+      file.type || 'image/jpeg',
       file.size,
       publicUrl,
       now.toISOString()
@@ -95,7 +117,7 @@ export async function POST(req: NextRequest) {
     {
       id: Number(res.lastInsertRowid),
       url: publicUrl,
-      media_type: mediaType,
+      media_type: 'image',
       original_name: originalName,
       size: file.size,
     },

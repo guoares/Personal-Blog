@@ -17,8 +17,6 @@ export function SiteFooter({ settings }: { settings: SiteSettings }) {
           )}
         </div>
         <div className="footer-links">
-          <Link href="/archive">归档</Link>
-          <Link href="/gallery">光影</Link>
           <a href="/rss.xml" target="_blank" rel="noopener noreferrer">
             RSS 订阅
           </a>

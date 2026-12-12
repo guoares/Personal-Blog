@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Menu, Moon, Search, Sun, Video, X } from 'lucide-react';
+import { Menu, Moon, Search, Sun, X } from 'lucide-react';
 import { useTheme } from './ThemeProvider';
 import type { Post } from '@/lib/types';
 
@@ -14,8 +14,6 @@ interface SiteHeaderProps {
 
 const NAV_ITEMS = [
   { href: '/', label: '首页' },
-  { href: '/archive', label: '归档' },
-  { href: '/gallery', label: '光影与作品' },
   { href: '/about', label: '关于我' },
 ];
 
@@ -151,9 +149,8 @@ export function SiteHeader({ siteName, avatar }: SiteHeaderProps) {
                     display: 'block',
                   }}
                 >
-                  <div style={{ fontWeight: 600, fontFamily: 'var(--font-serif)', marginBottom: 4, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <div style={{ fontWeight: 600, fontFamily: 'var(--font-serif)', marginBottom: 4 }}>
                     <span>{post.title}</span>
-                    {post.has_video ? <Video size={14} style={{ color: 'var(--success)' }} /> : null}
                   </div>
                   <div style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
                     {post.excerpt}

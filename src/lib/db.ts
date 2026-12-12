@@ -51,7 +51,7 @@ function initSchema(db: Database.Database) {
       id INTEGER PRIMARY KEY CHECK (id = 1),
       site_name TEXT NOT NULL DEFAULT '暖灯札记',
       site_subtitle TEXT NOT NULL DEFAULT '记录生活光影、阅读随想与日常点滴',
-      site_url TEXT NOT NULL DEFAULT 'https://www.bh9fdz.cn',
+      site_url TEXT NOT NULL DEFAULT 'https://blog.bh9fdz.cn',
       blogger_name TEXT NOT NULL DEFAULT 'BH9FDZ',
       blogger_bio TEXT NOT NULL DEFAULT '热爱生活、喜欢用文字和镜头留住微小的光。在这里慢下来，写给未来的自己，也写给偶然路过的你。',
       blogger_avatar TEXT NOT NULL DEFAULT '/images/seed/avatar.jpg',
@@ -171,7 +171,7 @@ function seedIfEmpty(db: Database.Database) {
     `).run(
       '暖灯札记',
       '记录生活光影、阅读随想与日常点滴',
-      process.env.SITE_URL || 'https://www.bh9fdz.cn',
+      process.env.SITE_URL || 'https://blog.bh9fdz.cn',
       'BH9FDZ',
       '热爱生活、喜欢用文字和镜头留住微小的光。在这里慢下来，写给未来的自己，也写给偶然路过的你。',
       '/images/seed/avatar.jpg',
@@ -443,6 +443,21 @@ export function getPublishedPosts(options?: {
   }
 
   const rows = db.prepare(sql).all(...params) as Record<string, unknown>[];
+  return rows.map(parsePostRow);
+}
+
+export function getPopularPosts(limit = 10): Post[] {
+  const db = getDb();
+  const rows = db
+    .prepare(`
+      SELECT p.*,
+             (SELECT COUNT(*) FROM comments cm WHERE cm.post_id = p.id AND cm.status = 'approved') as comment_count
+      FROM posts p
+      WHERE p.status = 'published'
+      ORDER BY p.views DESC, p.likes DESC, p.published_at DESC, p.id DESC
+      LIMIT ?
+    `)
+    .all(limit) as Record<string, unknown>[];
   return rows.map(parsePostRow);
 }
 

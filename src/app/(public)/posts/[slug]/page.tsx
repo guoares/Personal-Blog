@@ -96,12 +96,6 @@ export default async function PostDetailPage({
           </div>
         </header>
 
-        {post.cover_image && (
-          <div className="article-cover">
-            <img src={post.cover_image} alt={post.title} />
-          </div>
-        )}
-
         <ArticleReaderClient
           slug={post.slug}
           title={post.title}

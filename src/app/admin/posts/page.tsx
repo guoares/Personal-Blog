@@ -5,12 +5,14 @@ import Link from 'next/link';
 import { Edit3, ExternalLink, PenSquare, Pin, Share2, Trash2 } from 'lucide-react';
 import type { Post } from '@/lib/types';
 import { formatDateCN, formatDateShort } from '@/lib/html';
+import { detectShareEnv } from '@/lib/sharePoster';
 import { WeChatShareModal } from '@/components/WeChatShareModal';
 
 export default function AdminPostsPage() {
   const [posts, setPosts] = useState<Post[]>([]);
   const [filter, setFilter] = useState<'all' | 'published' | 'draft'>('all');
   const [sharePost, setSharePost] = useState<Post | null>(null);
+  const [shareMode, setShareMode] = useState<'poster' | 'wechat-guide'>('poster');
   const [siteName, setSiteName] = useState('暖灯札记');
   const [siteUrl, setSiteUrl] = useState('https://blog.bh9fdz.cn');
 
@@ -39,6 +41,38 @@ export default function AdminPostsPage() {
     if (!window.confirm(`确定要删除文章「${title}」吗？删除后无法恢复。`)) return;
     await fetch(`/api/admin/posts/${id}`, { method: 'DELETE' });
     loadPosts();
+  };
+
+  const handleQuickShare = (p: Post) => {
+    const env = detectShareEnv();
+    const url =
+      typeof window !== 'undefined'
+        ? `${window.location.origin}/posts/${encodeURIComponent(p.slug)}`
+        : `${siteUrl.replace(/\/+$/, '')}/posts/${encodeURIComponent(p.slug)}`;
+
+    if (env.isWeChat) {
+      setShareMode('wechat-guide');
+      setSharePost(p);
+      return;
+    }
+    if (env.isIOS && env.canShareLink) {
+      navigator
+        .share({
+          title: p.title,
+          text: p.excerpt || p.title,
+          url,
+        })
+        .catch((err: unknown) => {
+          if (err && typeof err === 'object' && 'name' in err && (err as { name: string }).name === 'AbortError') {
+            return;
+          }
+          setShareMode('poster');
+          setSharePost(p);
+        });
+      return;
+    }
+    setShareMode('poster');
+    setSharePost(p);
   };
 
   return (
@@ -117,7 +151,7 @@ export default function AdminPostsPage() {
                     <button
                       type="button"
                       className="btn btn-primary btn-sm"
-                      onClick={() => setSharePost(p)}
+                      onClick={() => handleQuickShare(p)}
                     >
                       <Share2 size={14} />
                       <span>发朋友圈</span>
@@ -164,6 +198,7 @@ export default function AdminPostsPage() {
           }
           siteName={siteName}
           dateLabel={formatDateCN(sharePost.published_at)}
+          initialMode={shareMode}
         />
       )}
     </div>

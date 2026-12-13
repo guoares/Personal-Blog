@@ -1,8 +1,15 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { Heart, List, MessageCircle, Share2, Type, X } from 'lucide-react';
+import { Heart, List, MessageCircle, QrCode, Share2, Type, X } from 'lucide-react';
 import type { TocItem } from '@/lib/types';
+import {
+  buildMomentsCaption,
+  copyTextSafely,
+  detectShareEnv,
+  generateSharePoster,
+  type SharePosterResult,
+} from '@/lib/sharePoster';
 import { WeChatShareModal } from './WeChatShareModal';
 
 interface ArticleReaderClientProps {
@@ -46,6 +53,8 @@ export function ArticleReaderClient({
   const [fontIdx, setFontIdx] = useState(1);
   const [tocOpen, setTocOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [shareMode, setShareMode] = useState<'poster' | 'wechat-guide'>('poster');
+  const [pregeneratedPoster, setPregeneratedPoster] = useState<SharePosterResult | null>(null);
   const [lightboxImg, setLightboxImg] = useState<string | null>(null);
   const proseRef = useRef<HTMLDivElement>(null);
 
@@ -77,7 +86,34 @@ export function ArticleReaderClient({
       .catch(() => {});
   }, [slug]);
 
-  // Image click-to-zoom lightbox + code block copy buttons
+  // Pre-generate QR share poster silently on mobile so Web Share API stays synchronous on tap
+  useEffect(() => {
+    const env = detectShareEnv();
+    if (!env.isMobile || env.isWeChat) return;
+
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      generateSharePoster({
+        title,
+        excerpt,
+        coverImage,
+        articleUrl,
+        siteName,
+        dateLabel,
+      })
+        .then((res) => {
+          if (!cancelled) setPregeneratedPoster(res);
+        })
+        .catch(() => {});
+    }, 500);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [title, excerpt, coverImage, articleUrl, siteName, dateLabel]);
+
+  // Image click-to-zoom lightbox
   useEffect(() => {
     const el = proseRef.current;
     if (!el) return;
@@ -112,6 +148,76 @@ export function ArticleReaderClient({
     } catch {
       // keep optimistic UI
     }
+  };
+
+  const openPosterModal = () => {
+    setShareMode('poster');
+    setShareOpen(true);
+  };
+
+  const handleQuickShare = () => {
+    const env = detectShareEnv();
+
+    if (env.isWeChat) {
+      setShareMode('wechat-guide');
+      setShareOpen(true);
+      return;
+    }
+
+    // iOS Safari/Chrome/Edge: synchronous link share triggers WeChat Moments card option directly
+    if (env.isIOS && env.canShareLink) {
+      navigator
+        .share({
+          title,
+          text: excerpt || title,
+          url: articleUrl,
+        })
+        .catch((err: unknown) => {
+          if (err && typeof err === 'object' && 'name' in err && (err as { name: string }).name === 'AbortError') {
+            return;
+          }
+          openPosterModal();
+        });
+      return;
+    }
+
+    // Android browsers: synchronous poster file share exposes "Share to WeChat Moments" directly
+    if (env.isAndroid && env.canShareFiles && pregeneratedPoster?.file) {
+      const caption = buildMomentsCaption(title, excerpt, articleUrl);
+      void copyTextSafely(caption);
+      navigator
+        .share({
+          files: [pregeneratedPoster.file],
+          title,
+          text: caption,
+        })
+        .catch((err: unknown) => {
+          if (err && typeof err === 'object' && 'name' in err && (err as { name: string }).name === 'AbortError') {
+            return;
+          }
+          openPosterModal();
+        });
+      return;
+    }
+
+    // Other mobile browsers with Web Share API
+    if (env.isMobile && env.canShareLink) {
+      navigator
+        .share({
+          title,
+          text: excerpt || title,
+          url: articleUrl,
+        })
+        .catch((err: unknown) => {
+          if (err && typeof err === 'object' && 'name' in err && (err as { name: string }).name === 'AbortError') {
+            return;
+          }
+          openPosterModal();
+        });
+      return;
+    }
+
+    openPosterModal();
   };
 
   return (
@@ -150,8 +256,17 @@ export function ArticleReaderClient({
           </button>
           <button
             type="button"
+            className="btn btn-soft btn-sm"
+            onClick={openPosterModal}
+            title="生成二维码分享海报"
+          >
+            <QrCode size={15} />
+            <span>海报</span>
+          </button>
+          <button
+            type="button"
             className="btn btn-primary"
-            onClick={() => setShareOpen(true)}
+            onClick={handleQuickShare}
           >
             <Share2 size={16} />
             <span>分享到朋友圈</span>
@@ -186,7 +301,7 @@ export function ArticleReaderClient({
         <button
           type="button"
           className="mobile-bar-btn highlight"
-          onClick={() => setShareOpen(true)}
+          onClick={handleQuickShare}
         >
           <Share2 size={17} />
           <span>朋友圈</span>
@@ -234,7 +349,7 @@ export function ArticleReaderClient({
         </div>
       )}
 
-      {/* WeChat Moments Share Poster Modal */}
+      {/* WeChat Moments Share Poster / Guide Modal */}
       <WeChatShareModal
         open={shareOpen}
         onClose={() => setShareOpen(false)}
@@ -244,6 +359,8 @@ export function ArticleReaderClient({
         articleUrl={articleUrl}
         siteName={siteName}
         dateLabel={dateLabel}
+        initialMode={shareMode}
+        pregeneratedPoster={pregeneratedPoster}
       />
     </>
   );

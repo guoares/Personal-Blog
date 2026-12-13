@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { CheckCircle2, ExternalLink, Image as ImageIcon, Save, Send, Share2 } from 'lucide-react';
 import type { Post } from '@/lib/types';
 import { formatDateCN } from '@/lib/html';
+import { detectShareEnv } from '@/lib/sharePoster';
 import { RichTextEditor } from './RichTextEditor';
 import { WeChatShareModal } from '@/components/WeChatShareModal';
 
@@ -35,6 +36,7 @@ export function PostEditorForm({ initialPost }: PostEditorFormProps) {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [shareOpen, setShareOpen] = useState(false);
+  const [shareMode, setShareMode] = useState<'poster' | 'wechat-guide'>('poster');
 
   useEffect(() => {
     fetch('/api/admin/settings')
@@ -107,7 +109,7 @@ export function PostEditorForm({ initialPost }: PostEditorFormProps) {
       setStatus(saved.status);
       setMessage(
         targetStatus === 'published'
-          ? '文章已成功发布上线！你可以直接点击右侧按钮生成朋友圈海报。'
+          ? '文章已成功发布上线！你可以直接点击右侧按钮发朋友圈。'
           : '草稿已安全保存，随时可以回来继续写。'
       );
 
@@ -126,6 +128,33 @@ export function PostEditorForm({ initialPost }: PostEditorFormProps) {
       ? `${window.location.origin}/posts/${encodeURIComponent(slug)}`
       : `${siteUrl.replace(/\/+$/, '')}/posts/${encodeURIComponent(slug)}`;
 
+  const handleQuickShare = () => {
+    const env = detectShareEnv();
+    if (env.isWeChat) {
+      setShareMode('wechat-guide');
+      setShareOpen(true);
+      return;
+    }
+    if (env.isIOS && env.canShareLink && slug) {
+      navigator
+        .share({
+          title: title || '新文章',
+          text: excerpt || title,
+          url: articleUrl,
+        })
+        .catch((err: unknown) => {
+          if (err && typeof err === 'object' && 'name' in err && (err as { name: string }).name === 'AbortError') {
+            return;
+          }
+          setShareMode('poster');
+          setShareOpen(true);
+        });
+      return;
+    }
+    setShareMode('poster');
+    setShareOpen(true);
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12 }}>
@@ -141,9 +170,9 @@ export function PostEditorForm({ initialPost }: PostEditorFormProps) {
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
           {status === 'published' && slug && (
             <>
-              <button type="button" className="btn btn-soft" onClick={() => setShareOpen(true)}>
+              <button type="button" className="btn btn-soft" onClick={handleQuickShare}>
                 <Share2 size={15} />
-                <span>发朋友圈海报</span>
+                <span>发朋友圈</span>
               </button>
               <Link href={`/posts/${encodeURIComponent(slug)}`} target="_blank" className="btn btn-soft">
                 <ExternalLink size={15} />
@@ -198,9 +227,9 @@ export function PostEditorForm({ initialPost }: PostEditorFormProps) {
             {message}
           </span>
           {status === 'published' && slug && (
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => setShareOpen(true)}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={handleQuickShare}>
               <Share2 size={14} />
-              <span>立即生成朋友圈分享海报</span>
+              <span>立即分享到朋友圈</span>
             </button>
           )}
         </div>
@@ -314,6 +343,7 @@ export function PostEditorForm({ initialPost }: PostEditorFormProps) {
           articleUrl={articleUrl}
           siteName={siteName}
           dateLabel={formatDateCN(new Date().toISOString())}
+          initialMode={shareMode}
         />
       )}
     </div>

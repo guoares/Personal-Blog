@@ -35,7 +35,7 @@ export async function generateMetadata({
       description: post.excerpt || post.content_text.slice(0, 140),
       url: `${baseUrl}/posts/${encodeURIComponent(post.slug)}`,
       siteName: settings.site_name,
-      images: [{ url: absoluteCover, alt: post.title }],
+      images: [{ url: absoluteCover, width: 1200, height: 630, alt: post.title }],
       publishedTime: post.published_at,
     },
   };

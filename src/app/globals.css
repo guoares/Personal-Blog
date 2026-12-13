@@ -1459,3 +1459,45 @@ video {
     padding: 18px 16px 48px;
   }
 }
+
+/* WeChat Built-In Browser Top-Right Guide Overlay */
+.wechat-guide-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  background: rgba(14, 15, 18, 0.78);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.wechat-guide-arrow {
+  position: fixed;
+  top: 10px;
+  right: 18px;
+  pointer-events: none;
+  animation: wechat-bounce 1.6s ease-in-out infinite;
+}
+
+@keyframes wechat-bounce {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.wechat-guide-card {
+  width: 100%;
+  max-width: 360px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 22px 20px;
+  box-shadow: var(--shadow-lg);
+}
+

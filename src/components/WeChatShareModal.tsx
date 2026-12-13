@@ -1,8 +1,15 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import QRCode from 'qrcode';
-import { Check, Copy, Download, Share2, X } from 'lucide-react';
+import { Check, Copy, Download, ExternalLink, QrCode, Share2, Smartphone, X } from 'lucide-react';
+import {
+  buildMomentsCaption,
+  copyTextSafely,
+  detectShareEnv,
+  generateSharePoster,
+  type ShareEnvInfo,
+  type SharePosterResult,
+} from '@/lib/sharePoster';
 
 interface WeChatShareModalProps {
   open: boolean;
@@ -13,57 +20,8 @@ interface WeChatShareModalProps {
   articleUrl: string;
   siteName: string;
   dateLabel: string;
-}
-
-function wrapText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  y: number,
-  maxWidth: number,
-  lineHeight: number,
-  maxLines: number
-): number {
-  const chars = Array.from(text || '');
-  let line = '';
-  let currentY = y;
-  let lineCount = 0;
-
-  for (let i = 0; i < chars.length; i += 1) {
-    const ch = chars[i];
-    const testLine = line + ch;
-    const width = ctx.measureText(testLine).width;
-    if (width > maxWidth && line.length > 0) {
-      lineCount += 1;
-      if (lineCount >= maxLines) {
-        ctx.fillText(line.slice(0, -1) + '…', x, currentY);
-        return currentY + lineHeight;
-      }
-      ctx.fillText(line, x, currentY);
-      line = ch;
-      currentY += lineHeight;
-    } else {
-      line = testLine;
-    }
-  }
-  if (line) {
-    ctx.fillText(line, x, currentY);
-    currentY += lineHeight;
-  }
-  return currentY;
-}
-
-function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    const isExternal = /^https?:\/\//i.test(src) && !src.startsWith(window.location.origin);
-    if (isExternal) {
-      img.crossOrigin = 'anonymous';
-    }
-    img.onload = () => resolve(img);
-    img.onerror = reject;
-    img.src = src;
-  });
+  initialMode?: 'poster' | 'wechat-guide';
+  pregeneratedPoster?: SharePosterResult | null;
 }
 
 export function WeChatShareModal({
@@ -75,164 +33,73 @@ export function WeChatShareModal({
   articleUrl,
   siteName,
   dateLabel,
+  initialMode = 'poster',
+  pregeneratedPoster = null,
 }: WeChatShareModalProps) {
-  const [posterDataUrl, setPosterDataUrl] = useState<string>('');
+  const [mode, setMode] = useState<'poster' | 'wechat-guide'>(initialMode);
+  const [poster, setPoster] = useState<SharePosterResult | null>(pregeneratedPoster);
   const [generating, setGenerating] = useState(false);
   const [copiedText, setCopiedText] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [shareHint, setShareHint] = useState('');
+  const [env, setEnv] = useState<ShareEnvInfo>({
+    isWeChat: false,
+    isIOS: false,
+    isAndroid: false,
+    isMobile: false,
+    canShareLink: false,
+    canShareFiles: false,
+  });
 
-  const momentsCaption = `📖 ${title}\n\n${excerpt ? `${excerpt}\n\n` : ''}👉 阅读全文：${articleUrl}`;
+  const momentsCaption = buildMomentsCaption(title, excerpt, articleUrl);
 
   useEffect(() => {
-    if (!open) return;
-    let cancelled = false;
+    setEnv(detectShareEnv());
+  }, []);
 
-    async function buildPoster() {
-      setGenerating(true);
-      try {
-        const W = 750;
-        const H = 1120;
-        const canvas = document.createElement('canvas');
-        canvas.width = W;
-        canvas.height = H;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
+  useEffect(() => {
+    if (open) {
+      setMode(initialMode);
+      setShareHint('');
+    }
+  }, [open, initialMode]);
 
-        // Warm paper background
-        ctx.fillStyle = '#fcfbf8';
-        ctx.fillRect(0, 0, W, H);
+  useEffect(() => {
+    if (!open || mode !== 'poster') return;
 
-        // Subtle outer border frame
-        ctx.strokeStyle = '#e5ddd0';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(26, 26, W - 52, H - 52);
-
-        // Cover image or warm gradient banner
-        const coverX = 52;
-        const coverY = 56;
-        const coverW = W - 104;
-        const coverH = 380;
-
-        ctx.save();
-        ctx.beginPath();
-        ctx.roundRect(coverX, coverY, coverW, coverH, 16);
-        ctx.clip();
-
-        let coverDrawn = false;
-        if (coverImage) {
-          try {
-            const img = await loadImage(coverImage);
-            const scale = Math.max(coverW / img.width, coverH / img.height);
-            const drawW = img.width * scale;
-            const drawH = img.height * scale;
-            const dx = coverX + (coverW - drawW) / 2;
-            const dy = coverY + (coverH - drawH) / 2;
-            ctx.drawImage(img, dx, dy, drawW, drawH);
-            coverDrawn = true;
-          } catch {
-            coverDrawn = false;
-          }
-        }
-
-        if (!coverDrawn) {
-          const grad = ctx.createLinearGradient(coverX, coverY, coverX + coverW, coverY + coverH);
-          grad.addColorStop(0, '#f3ece0');
-          grad.addColorStop(1, '#e7d7c3');
-          ctx.fillStyle = grad;
-          ctx.fillRect(coverX, coverY, coverW, coverH);
-          ctx.fillStyle = '#b75333';
-          ctx.font = '600 32px "Noto Serif SC", Georgia, serif';
-          ctx.fillText(siteName, coverX + 40, coverY + coverH / 2 + 12);
-        }
-        ctx.restore();
-
-        // Date & Site pill
-        ctx.fillStyle = '#b75333';
-        ctx.font = '500 22px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-        ctx.fillText(`${siteName}  ·  ${dateLabel}`, 56, 488);
-
-        // Title
-        ctx.fillStyle = '#2e2620';
-        ctx.font = '700 38px "Noto Serif SC", "Songti SC", Georgia, serif';
-        const afterTitleY = wrapText(ctx, title, 56, 548, W - 112, 54, 3);
-
-        // Divider accent bar
-        ctx.fillStyle = '#b75333';
-        ctx.fillRect(56, afterTitleY + 6, 48, 4);
-
-        // Excerpt
-        ctx.fillStyle = '#685d54';
-        ctx.font = '400 25px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-        wrapText(
-          ctx,
-          excerpt || '点击二维码进入博客阅读完整图文与视频内容。',
-          56,
-          afterTitleY + 54,
-          W - 112,
-          42,
-          4
-        );
-
-        // Bottom QR card
-        const cardY = 875;
-        ctx.fillStyle = '#f5f1e9';
-        ctx.beginPath();
-        ctx.roundRect(52, cardY, W - 104, 180, 16);
-        ctx.fill();
-        ctx.strokeStyle = '#e5ddd0';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-
-        // Real QR code
-        const qrDataUrl = await QRCode.toDataURL(articleUrl, {
-          width: 140,
-          margin: 1,
-          color: { dark: '#2e2620', light: '#ffffff' },
-        });
-        const qrImg = await loadImage(qrDataUrl);
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.roundRect(74, cardY + 20, 140, 140, 10);
-        ctx.fill();
-        ctx.drawImage(qrImg, 78, cardY + 24, 132, 132);
-
-        // QR instruction text
-        ctx.fillStyle = '#2e2620';
-        ctx.font = '700 26px "Noto Serif SC", sans-serif';
-        ctx.fillText('长按识别二维码 · 阅读全文', 240, cardY + 74);
-
-        ctx.fillStyle = '#8b7e72';
-        ctx.font = '400 21px -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif';
-        ctx.fillText(`来自 ${siteName}`, 240, cardY + 114);
-        ctx.fillText(articleUrl.replace(/^https?:\/\//, '').slice(0, 34), 240, cardY + 146);
-
-        if (!cancelled) {
-          setPosterDataUrl(canvas.toDataURL('image/png'));
-        }
-      } finally {
-        if (!cancelled) setGenerating(false);
-      }
+    if (pregeneratedPoster) {
+      setPoster(pregeneratedPoster);
+      setGenerating(false);
+      return;
     }
 
-    buildPoster();
+    let cancelled = false;
+    setGenerating(true);
+    generateSharePoster({
+      title,
+      excerpt,
+      coverImage,
+      articleUrl,
+      siteName,
+      dateLabel,
+    })
+      .then((res) => {
+        if (!cancelled) setPoster(res);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setGenerating(false);
+      });
+
     return () => {
       cancelled = true;
     };
-  }, [open, title, excerpt, coverImage, articleUrl, siteName, dateLabel]);
+  }, [open, mode, pregeneratedPoster, title, excerpt, coverImage, articleUrl, siteName, dateLabel]);
 
   if (!open) return null;
 
-  const copyToClipboard = async (text: string, type: 'caption' | 'link') => {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-    }
+  const handleCopy = async (text: string, type: 'caption' | 'link') => {
+    await copyTextSafely(text);
     if (type === 'caption') {
       setCopiedText(true);
       setTimeout(() => setCopiedText(false), 2200);
@@ -243,17 +110,116 @@ export function WeChatShareModal({
   };
 
   const downloadPoster = () => {
-    if (!posterDataUrl) return;
+    if (!poster?.dataUrl) return;
     const a = document.createElement('a');
-    a.href = posterDataUrl;
+    a.href = poster.dataUrl;
     a.download = `${title.slice(0, 20)}-朋友圈海报.png`;
     a.click();
   };
 
+  const handleNativeFileShare = () => {
+    if (!poster?.file || typeof navigator.share !== 'function') return;
+    void copyTextSafely(momentsCaption).then((ok) => {
+      if (ok) setShareHint('推荐文案已复制到剪贴板，进入朋友圈直接粘贴即可！');
+    });
+    navigator
+      .share({
+        files: [poster.file],
+        title,
+        text: momentsCaption,
+      })
+      .catch((err: unknown) => {
+        if (err && typeof err === 'object' && 'name' in err && (err as { name: string }).name === 'AbortError') {
+          return;
+        }
+        setShareHint('当前浏览器暂不支持带图系统分享，请长按上方海报保存后发朋友圈。');
+      });
+  };
+
+  const handleNativeLinkShare = () => {
+    if (typeof navigator.share !== 'function') return;
+    navigator
+      .share({
+        title,
+        text: excerpt || title,
+        url: articleUrl,
+      })
+      .catch((err: unknown) => {
+        if (err && typeof err === 'object' && 'name' in err && (err as { name: string }).name === 'AbortError') {
+          return;
+        }
+        setShareHint('调起系统分享失败，请使用下方的复制或海报保存功能。');
+      });
+  };
+
+  const handleCopyAndOpenWeChat = async () => {
+    await copyTextSafely(momentsCaption);
+    setCopiedText(true);
+    setShareHint('文案与链接已复制，正在尝试打开微信...');
+    window.location.href = 'weixin://';
+  };
+
+  // Mode 1: WeChat Built-in Browser Top-Right Guide Overlay
+  if (mode === 'wechat-guide') {
+    return (
+      <div className="wechat-guide-overlay" onClick={onClose}>
+        <div className="wechat-guide-arrow" aria-hidden="true">
+          <svg width="88" height="88" viewBox="0 0 88 88" fill="none">
+            <path
+              d="M16 74 C 42 66, 62 42, 68 14"
+              stroke="#ffffff"
+              strokeWidth="3.2"
+              strokeLinecap="round"
+              strokeDasharray="6 6"
+            />
+            <path
+              d="M57 22 L 69 12 L 77 25"
+              stroke="#ffffff"
+              strokeWidth="3.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </div>
+
+        <div className="wechat-guide-card" onClick={(e) => e.stopPropagation()}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
+            <strong style={{ fontFamily: 'var(--font-serif)', fontSize: '1.14rem', color: 'var(--text)' }}>
+              点击右上角 ··· 分享到朋友圈
+            </strong>
+            <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭引导">
+              <X size={16} />
+            </button>
+          </div>
+
+          <div style={{ fontSize: '0.92rem', color: 'var(--text-secondary)', lineHeight: 1.75, marginBottom: 18 }}>
+            <p>1. 轻点微信右上角的 <strong>「···」</strong> 菜单按钮</p>
+            <p>2. 选择 <strong>「分享到朋友圈」</strong> 即可直接发布文章卡片</p>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            <button type="button" className="btn btn-primary" onClick={onClose}>
+              知道了
+            </button>
+            <button
+              type="button"
+              className="btn btn-soft"
+              onClick={() => setMode('poster')}
+            >
+              <QrCode size={15} />
+              <span>改用二维码海报分享</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Mode 2: Poster & Native Share Modal
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-panel" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Share2 size={18} style={{ color: 'var(--accent)' }} />
             <strong style={{ fontFamily: 'var(--font-serif)', fontSize: '1.08rem' }}>分享到微信朋友圈</strong>
@@ -263,8 +229,10 @@ export function WeChatShareModal({
           </button>
         </div>
 
-        <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', marginBottom: 14 }}>
-          📱 手机端直接<strong>长按下方海报保存图片</strong>发朋友圈，读者扫码即可直达文章；也可以一键复制朋友圈推荐文案。
+        <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: 12 }}>
+          {env.isMobile
+            ? '📱 可直接调起手机分享选择「微信朋友圈」，或长按保存下方海报图发朋友圈。'
+            : '🖥️ 用手机微信扫描海报二维码即可打开本文，发朋友圈更精致。'}
         </p>
 
         <div
@@ -273,21 +241,21 @@ export function WeChatShareModal({
             border: '1px solid var(--border)',
             borderRadius: 12,
             padding: 10,
-            marginBottom: 16,
+            marginBottom: 14,
             textAlign: 'center',
           }}
         >
-          {generating || !posterDataUrl ? (
+          {generating || !poster?.dataUrl ? (
             <div style={{ padding: '60px 0', color: 'var(--text-muted)', fontSize: '0.9rem' }}>
               正在生成高清朋友圈海报...
             </div>
           ) : (
             <img
-              src={posterDataUrl}
+              src={poster.dataUrl}
               alt="微信朋友圈分享海报"
               style={{
                 width: '100%',
-                maxHeight: '52vh',
+                maxHeight: '46vh',
                 objectFit: 'contain',
                 borderRadius: 8,
                 margin: '0 auto',
@@ -296,23 +264,74 @@ export function WeChatShareModal({
           )}
         </div>
 
+        {shareHint && (
+          <div
+            style={{
+              padding: '8px 12px',
+              borderRadius: 8,
+              background: 'var(--accent-soft)',
+              color: 'var(--accent)',
+              fontSize: '0.84rem',
+              marginBottom: 12,
+            }}
+          >
+            {shareHint}
+          </div>
+        )}
+
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {env.canShareFiles && poster?.file && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ width: '100%' }}
+              onClick={handleNativeFileShare}
+            >
+              <Smartphone size={16} />
+              <span>一键调起微信发海报到朋友圈</span>
+            </button>
+          )}
+
+          {env.canShareLink && (
+            <button
+              type="button"
+              className={env.canShareFiles ? 'btn btn-soft' : 'btn btn-primary'}
+              style={{ width: '100%' }}
+              onClick={handleNativeLinkShare}
+            >
+              <Share2 size={16} />
+              <span>调起系统分享发送文章链接</span>
+            </button>
+          )}
+
+          {env.isMobile && !env.canShareLink && !env.isWeChat && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ width: '100%' }}
+              onClick={handleCopyAndOpenWeChat}
+            >
+              <ExternalLink size={16} />
+              <span>复制文案并打开微信</span>
+            </button>
+          )}
+
           <button
             type="button"
-            className="btn btn-primary"
+            className={env.canShareLink || env.isMobile ? 'btn btn-soft' : 'btn btn-primary'}
             style={{ width: '100%' }}
-            onClick={() => copyToClipboard(momentsCaption, 'caption')}
+            onClick={() => handleCopy(momentsCaption, 'caption')}
           >
             {copiedText ? <Check size={16} /> : <Copy size={16} />}
             <span>{copiedText ? '已复制！直接去朋友圈粘贴即可' : '一键复制朋友圈文案 + 链接'}</span>
           </button>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <button type="button" className="btn btn-soft" onClick={downloadPoster} disabled={!posterDataUrl}>
+            <button type="button" className="btn btn-soft" onClick={downloadPoster} disabled={!poster?.dataUrl}>
               <Download size={16} />
               <span>保存海报图</span>
             </button>
-            <button type="button" className="btn btn-soft" onClick={() => copyToClipboard(articleUrl, 'link')}>
+            <button type="button" className="btn btn-soft" onClick={() => handleCopy(articleUrl, 'link')}>
               {copiedLink ? <Check size={16} /> : <Copy size={16} />}
               <span>{copiedLink ? '链接已复制' : '仅复制链接'}</span>
             </button>

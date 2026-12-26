@@ -9,18 +9,32 @@ export async function GET(req: NextRequest) {
 
   const db = getDb();
   const like = `%${q}%`;
+  const nowIso = new Date().toISOString();
   const rows = db
     .prepare(`
       SELECT p.id, p.title, p.slug, p.excerpt, p.cover_image, p.tags, p.has_video,
-             p.published_at, p.views, p.likes, c.name as category_name
+             p.visibility, p.published_at, p.views, p.likes, c.name as category_name
       FROM posts p
       LEFT JOIN categories c ON c.id = p.category_id
       WHERE p.status = 'published'
-        AND (p.title LIKE ? OR p.excerpt LIKE ? OR p.content_text LIKE ? OR p.tags LIKE ?)
+        AND p.published_at <= ?
+        AND p.visibility != 'private'
+        AND (
+          (p.visibility = 'public' AND (p.title LIKE ? OR p.excerpt LIKE ? OR p.content_text LIKE ? OR p.tags LIKE ?))
+          OR (p.visibility = 'password' AND (p.title LIKE ? OR p.tags LIKE ?))
+        )
       ORDER BY p.is_pinned DESC, p.published_at DESC
       LIMIT 20
     `)
-    .all(like, like, like, like) as Record<string, unknown>[];
+    .all(nowIso, like, like, like, like, like, like) as Record<string, unknown>[];
 
-  return NextResponse.json({ results: rows.map(parsePostRow) });
+  const results = rows.map((r) => {
+    const p = parsePostRow(r, true);
+    if (p.visibility === 'password') {
+      p.excerpt = '本文已设置密码保护，点击输入密码即可阅读。';
+    }
+    return p;
+  });
+
+  return NextResponse.json({ results });
 }

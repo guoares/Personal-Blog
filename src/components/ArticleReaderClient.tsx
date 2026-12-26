@@ -11,6 +11,7 @@ import {
   type SharePosterResult,
 } from '@/lib/sharePoster';
 import { WeChatShareModal } from './WeChatShareModal';
+import { useActiveTocId } from './ArticleToc';
 
 interface ArticleReaderClientProps {
   slug: string;
@@ -57,6 +58,7 @@ export function ArticleReaderClient({
   const [pregeneratedPoster, setPregeneratedPoster] = useState<SharePosterResult | null>(null);
   const [lightboxImg, setLightboxImg] = useState<string | null>(null);
   const proseRef = useRef<HTMLDivElement>(null);
+  const activeTocId = useActiveTocId(toc);
 
   const articleUrl =
     typeof window !== 'undefined'
@@ -319,18 +321,21 @@ export function ArticleReaderClient({
               </button>
             </div>
             <ul className="toc-list">
-              {toc.map((item) => (
-                <li key={item.id}>
-                  <a
-                    href={`#${item.id}`}
-                    className={item.level === 3 ? 'toc-level-3' : ''}
-                    onClick={() => setTocOpen(false)}
-                    style={{ padding: '8px 4px', fontSize: '0.96rem' }}
-                  >
-                    {item.text}
-                  </a>
-                </li>
-              ))}
+              {toc.map((item) => {
+                const isActive = activeTocId === item.id;
+                return (
+                  <li key={item.id}>
+                    <a
+                      href={`#${item.id}`}
+                      className={`${item.level === 3 ? 'toc-level-3' : ''} ${isActive ? 'active' : ''}`.trim()}
+                      onClick={() => setTocOpen(false)}
+                      style={{ padding: '8px 10px', fontSize: '0.96rem' }}
+                    >
+                      {item.text}
+                    </a>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         </div>

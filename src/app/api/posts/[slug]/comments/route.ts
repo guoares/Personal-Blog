@@ -1,16 +1,42 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getApprovedComments, getDb, getSiteSettings } from '@/lib/db';
-import { checkRateLimit } from '@/lib/auth';
+import { checkRateLimit, getAdminSession, isPostUnlocked } from '@/lib/auth';
+import { sendCommentNotification } from '@/lib/notify';
+
+type CommentPostRow = {
+  id: number;
+  title: string;
+  slug: string;
+  visibility: string;
+  access_password: string;
+};
+
+async function findAccessiblePost(slug: string): Promise<CommentPostRow | null> {
+  const db = getDb();
+  const nowIso = new Date().toISOString();
+  const post = db
+    .prepare(
+      "SELECT id, title, slug, visibility, access_password FROM posts WHERE slug = ? AND status = 'published' AND published_at <= ? AND visibility != 'private'"
+    )
+    .get(slug, nowIso) as CommentPostRow | undefined;
+
+  if (!post) return null;
+
+  if (post.visibility === 'password') {
+    const admin = await getAdminSession();
+    const unlocked = await isPostUnlocked(post.id, post.access_password || '');
+    if (!admin && !unlocked) return null;
+  }
+
+  return post;
+}
 
 export async function GET(
   _req: NextRequest,
   context: { params: Promise<{ slug: string }> }
 ) {
   const { slug } = await context.params;
-  const db = getDb();
-  const post = db
-    .prepare("SELECT id FROM posts WHERE slug = ? AND status = 'published'")
-    .get(slug) as { id: number } | undefined;
+  const post = await findAccessiblePost(slug);
 
   if (!post) {
     return NextResponse.json({ error: '文章不存在' }, { status: 404 });
@@ -30,11 +56,7 @@ export async function POST(
     return NextResponse.json({ error: '留言太频繁啦，请稍后再试' }, { status: 429 });
   }
 
-  const db = getDb();
-  const post = db
-    .prepare("SELECT id FROM posts WHERE slug = ? AND status = 'published'")
-    .get(slug) as { id: number } | undefined;
-
+  const post = await findAccessiblePost(slug);
   if (!post) {
     return NextResponse.json({ error: '文章不存在' }, { status: 404 });
   }
@@ -64,6 +86,7 @@ export async function POST(
   const settings = getSiteSettings();
   const status = settings.comment_require_approval ? 'pending' : 'approved';
   const nowIso = new Date().toISOString();
+  const db = getDb();
 
   const result = db
     .prepare(`
@@ -71,6 +94,14 @@ export async function POST(
       VALUES (?, ?, ?, ?, ?, 0, ?, ?)
     `)
     .run(post.id, parentId, authorName, authorEmail, content, status, nowIso);
+
+  const siteUrl = (settings.site_url || 'https://blog.bh9fdz.cn').replace(/\/$/, '');
+  const statusLabel = status === 'pending' ? '（待审核，请前往后台处理）' : '';
+  void sendCommentNotification({
+    title: `【${settings.site_name}】收到来自 ${authorName} 的新留言`,
+    body: `文章：《${post.title}》${statusLabel}\n留言人：${authorName}${authorEmail ? ` (${authorEmail})` : ''}\n内容：\n${content}`,
+    link: `${siteUrl}/admin/comments`,
+  }).catch(() => {});
 
   return NextResponse.json({
     ok: true,
@@ -88,3 +119,4 @@ export async function POST(
     },
   });
 }
+

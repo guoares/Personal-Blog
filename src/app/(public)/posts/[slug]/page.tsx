@@ -2,11 +2,14 @@ import React from 'react';
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { ArrowLeft, Calendar, Clock, Eye, Tag } from 'lucide-react';
+import { ArrowLeft, Calendar, Clock, Eye, Lock, Tag } from 'lucide-react';
+import { getAdminSession, isPostUnlocked } from '@/lib/auth';
 import { getAdjacentPosts, getApprovedComments, getPostBySlug, getSiteSettings } from '@/lib/db';
 import { estimateReadingMinutes, formatDateCN, processHtmlWithToc } from '@/lib/html';
 import { ArticleReaderClient } from '@/components/ArticleReaderClient';
+import { ArticleToc } from '@/components/ArticleToc';
 import { CommentSection } from '@/components/CommentSection';
+import { PostPasswordGate } from '@/components/PostPasswordGate';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,11 +19,29 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const post = getPostBySlug(decodeURIComponent(slug));
+  const post = getPostBySlug(decodeURIComponent(slug), true);
   const settings = getSiteSettings();
+
   if (!post) {
     return { title: '文章未找到' };
   }
+
+  const nowMs = Date.now();
+  const isDraft = post.status !== 'published';
+  const isScheduled = post.status === 'published' && new Date(post.published_at).getTime() > nowMs;
+  const isPrivate = post.visibility === 'private';
+
+  if (isDraft || isScheduled || isPrivate) {
+    const admin = await getAdminSession();
+    if (!admin) {
+      return { title: '文章未找到' };
+    }
+  }
+
+  const isPassword = post.visibility === 'password';
+  const description = isPassword
+    ? '本文已设置密码保护，请输入密码后阅读。'
+    : post.excerpt || post.content_text.slice(0, 140);
 
   const baseUrl = (settings.site_url || 'https://blog.bh9fdz.cn').replace(/\/+$/, '');
   const cover = post.cover_image || settings.blogger_avatar || '/images/seed/avatar.jpg';
@@ -28,11 +49,11 @@ export async function generateMetadata({
 
   return {
     title: post.title,
-    description: post.excerpt || post.content_text.slice(0, 140),
+    description,
     openGraph: {
       type: 'article',
       title: post.title,
-      description: post.excerpt || post.content_text.slice(0, 140),
+      description,
       url: `${baseUrl}/posts/${encodeURIComponent(post.slug)}`,
       siteName: settings.site_name,
       images: [{ url: absoluteCover, width: 1200, height: 630, alt: post.title }],
@@ -48,8 +69,33 @@ export default async function PostDetailPage({
 }) {
   const { slug } = await params;
   const decodedSlug = decodeURIComponent(slug);
-  const post = getPostBySlug(decodedSlug);
+  const post = getPostBySlug(decodedSlug, true);
   if (!post) notFound();
+
+  const adminSession = await getAdminSession();
+  const isAdmin = Boolean(adminSession);
+  const nowMs = Date.now();
+  const isDraft = post.status !== 'published';
+  const isScheduled = post.status === 'published' && new Date(post.published_at).getTime() > nowMs;
+  const isPrivate = post.visibility === 'private';
+  const isPassword = post.visibility === 'password';
+
+  if ((isDraft || isScheduled || isPrivate) && !isAdmin) {
+    notFound();
+  }
+
+  if (isPassword && !isAdmin) {
+    const unlocked = await isPostUnlocked(post.id, post.access_password || '');
+    if (!unlocked) {
+      return (
+        <PostPasswordGate
+          slug={post.slug}
+          title={post.title}
+          passwordHint={post.password_hint}
+        />
+      );
+    }
+  }
 
   const settings = getSiteSettings();
   const comments = getApprovedComments(post.id);
@@ -57,6 +103,12 @@ export default async function PostDetailPage({
   const { html, toc } = processHtmlWithToc(post.content_html);
   const readMinutes = estimateReadingMinutes(post.content_text);
   const dateLabel = formatDateCN(post.published_at);
+
+  const previewNotices: string[] = [];
+  if (isDraft) previewNotices.push('草稿未发布');
+  if (isScheduled) previewNotices.push(`定时发布（${dateLabel} 公开）`);
+  if (isPrivate) previewNotices.push('私密文章（仅自己可见）');
+  if (isPassword && isAdmin) previewNotices.push('加密文章（博主免密预览）');
 
   return (
     <div className={`article-layout ${toc.length === 0 ? 'no-toc' : ''}`}>
@@ -76,6 +128,13 @@ export default async function PostDetailPage({
             <span>返回首页</span>
           </Link>
         </div>
+
+        {previewNotices.length > 0 && (
+          <div className="preview-banner">
+            <Lock size={14} style={{ flexShrink: 0 }} />
+            <span>博主预览模式：{previewNotices.join(' · ')}</span>
+          </div>
+        )}
 
         <header className="article-header">
           <h1 className="article-title">{post.title}</h1>
@@ -174,20 +233,8 @@ export default async function PostDetailPage({
         />
       </article>
 
-      {toc.length > 0 && (
-        <aside className="toc-sidebar" aria-label="文章目录">
-          <div className="toc-title">文章目录</div>
-          <ul className="toc-list">
-            {toc.map((item) => (
-              <li key={item.id}>
-                <a href={`#${item.id}`} className={item.level === 3 ? 'toc-level-3' : ''}>
-                  {item.text}
-                </a>
-              </li>
-            ))}
-          </ul>
-        </aside>
-      )}
+      <ArticleToc toc={toc} />
     </div>
   );
 }
+

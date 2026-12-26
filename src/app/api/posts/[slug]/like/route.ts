@@ -9,9 +9,10 @@ export async function POST(
   const { slug } = await context.params;
   const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
   const db = getDb();
+  const nowIso = new Date().toISOString();
   const post = db
-    .prepare("SELECT id, likes FROM posts WHERE slug = ? AND status = 'published'")
-    .get(slug) as { id: number; likes: number } | undefined;
+    .prepare("SELECT id, likes FROM posts WHERE slug = ? AND status = 'published' AND published_at <= ? AND visibility != 'private'")
+    .get(slug, nowIso) as { id: number; likes: number } | undefined;
 
   if (!post) {
     return NextResponse.json({ error: '文章不存在' }, { status: 404 });

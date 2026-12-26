@@ -10,9 +10,11 @@ import { enqueueVideoCompression } from '@/lib/video';
 
 const ALLOWED_IMAGE_EXT = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif']);
 const ALLOWED_VIDEO_EXT = new Set(['.mp4', '.webm', '.mov', '.m4v']);
+const ALLOWED_AUDIO_EXT = new Set(['.mp3', '.m4a', '.wav', '.ogg', '.aac', '.flac']);
 
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024; // 25MB
 const MAX_VIDEO_BYTES = 300 * 1024 * 1024; // 300MB
+const MAX_AUDIO_BYTES = 50 * 1024 * 1024; // 50MB
 
 export async function GET() {
   const session = await getAdminSession();
@@ -32,7 +34,7 @@ export async function POST(req: NextRequest) {
 
   const file = formData.get('file');
   if (!file || !(file instanceof File)) {
-    return NextResponse.json({ error: '请选择要上传的图片或视频文件' }, { status: 400 });
+    return NextResponse.json({ error: '请选择要上传的图片、音频或视频文件' }, { status: 400 });
   }
 
   const originalName = file.name || 'upload';
@@ -45,21 +47,33 @@ export async function POST(req: NextRequest) {
     else if (file.type === 'video/mp4') ext = '.mp4';
     else if (file.type === 'video/webm') ext = '.webm';
     else if (file.type === 'video/quicktime') ext = '.mov';
+    else if (file.type === 'audio/mpeg' || file.type === 'audio/mp3') ext = '.mp3';
+    else if (file.type === 'audio/mp4' || file.type === 'audio/x-m4a') ext = '.m4a';
+    else if (file.type === 'audio/wav' || file.type === 'audio/x-wav') ext = '.wav';
+    else if (file.type === 'audio/ogg') ext = '.ogg';
+    else if (file.type === 'audio/aac') ext = '.aac';
   }
 
   const isImage = ALLOWED_IMAGE_EXT.has(ext);
   const isVideo = ALLOWED_VIDEO_EXT.has(ext);
-  if (!isImage && !isVideo) {
+  const isAudio = ALLOWED_AUDIO_EXT.has(ext);
+  if (!isImage && !isVideo && !isAudio) {
     return NextResponse.json(
-      { error: '仅支持常见图片（JPG/PNG/WebP/GIF）或视频（MP4/WebM/MOV）格式' },
+      { error: '仅支持常见图片（JPG/PNG/WebP/GIF）、音频（MP3/M4A/WAV/OGG）或视频（MP4/WebM/MOV）格式' },
       { status: 400 }
     );
   }
 
-  const maxSize = isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
+  const maxSize = isVideo ? MAX_VIDEO_BYTES : isAudio ? MAX_AUDIO_BYTES : MAX_IMAGE_BYTES;
   if (file.size > maxSize) {
     return NextResponse.json(
-      { error: isVideo ? '视频文件不能超过 300MB' : '图片文件不能超过 25MB' },
+      {
+        error: isVideo
+          ? '视频文件不能超过 300MB'
+          : isAudio
+          ? '音频文件不能超过 50MB'
+          : '图片文件不能超过 25MB',
+      },
       { status: 400 }
     );
   }
@@ -97,17 +111,20 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const mediaType = isAudio ? 'audio' : 'image';
+  const defaultMime = isAudio ? 'audio/mpeg' : 'image/jpeg';
   const publicUrl = `/uploads/${ym}/${uniqueName}`;
   const db = getDb();
   const res = db
     .prepare(`
       INSERT INTO media_files (filename, original_name, mime_type, media_type, size, url, created_at)
-      VALUES (?, ?, ?, 'image', ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
     `)
     .run(
       `${ym}/${uniqueName}`,
       originalName,
-      file.type || 'image/jpeg',
+      file.type || defaultMime,
+      mediaType,
       file.size,
       publicUrl,
       now.toISOString()
@@ -117,7 +134,7 @@ export async function POST(req: NextRequest) {
     {
       id: Number(res.lastInsertRowid),
       url: publicUrl,
-      media_type: 'image',
+      media_type: mediaType,
       original_name: originalName,
       size: file.size,
     },

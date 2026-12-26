@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getAdminSession } from '@/lib/auth';
-import { getDb } from '@/lib/db';
+import { getAnalyticsSummary, getDb } from '@/lib/db';
 
 export async function GET() {
   const session = await getAdminSession();
@@ -9,17 +9,20 @@ export async function GET() {
   }
 
   const db = getDb();
+  const nowIso = new Date().toISOString();
   const postStats = db
     .prepare(`
       SELECT
         COUNT(*) as total_posts,
-        SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END) as published_posts,
+        SUM(CASE WHEN status = 'published' AND published_at <= ? THEN 1 ELSE 0 END) as published_posts,
+        SUM(CASE WHEN status = 'published' AND published_at > ? THEN 1 ELSE 0 END) as scheduled_posts,
         SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END) as draft_posts,
+        SUM(CASE WHEN visibility IN ('private', 'password') THEN 1 ELSE 0 END) as protected_posts,
         COALESCE(SUM(views), 0) as total_views,
         COALESCE(SUM(likes), 0) as total_likes
       FROM posts
     `)
-    .get() as Record<string, number>;
+    .get(nowIso, nowIso) as Record<string, number>;
 
   const commentStats = db
     .prepare(`
@@ -44,17 +47,21 @@ export async function GET() {
 
   const recentPosts = db
     .prepare(`
-      SELECT id, title, slug, status, is_pinned, has_video, views, likes, published_at, updated_at
+      SELECT id, title, slug, status, visibility, is_pinned, has_video, views, likes, published_at, updated_at
       FROM posts
       ORDER BY updated_at DESC LIMIT 6
     `)
     .all();
 
+  const analytics = getAnalyticsSummary();
+
   return NextResponse.json({
     stats: {
       total_posts: postStats.total_posts || 0,
       published_posts: postStats.published_posts || 0,
+      scheduled_posts: postStats.scheduled_posts || 0,
       draft_posts: postStats.draft_posts || 0,
+      protected_posts: postStats.protected_posts || 0,
       total_views: postStats.total_views || 0,
       total_likes: postStats.total_likes || 0,
       total_comments: commentStats.total_comments || 0,
@@ -62,6 +69,7 @@ export async function GET() {
       gallery_count: galleryCount,
       link_count: linkCount,
     },
+    analytics,
     recentComments,
     recentPosts,
   });

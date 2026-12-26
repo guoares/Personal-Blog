@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Download, KeyRound, Save, Upload } from 'lucide-react';
+import { Bell, CheckCircle2, CloudUpload, Download, KeyRound, Save, Send, Upload } from 'lucide-react';
 import type { SiteSettings } from '@/lib/types';
 import { RichTextEditor } from '@/components/admin/RichTextEditor';
 
@@ -10,6 +10,14 @@ export default function AdminSettingsPage() {
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState('');
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
+
+  const [testingNotify, setTestingNotify] = useState(false);
+  const [notifyMsg, setNotifyMsg] = useState('');
+  const [notifyErr, setNotifyErr] = useState('');
+
+  const [runningCloudBackup, setRunningCloudBackup] = useState(false);
+  const [cloudMsg, setCloudMsg] = useState('');
+  const [cloudErr, setCloudErr] = useState('');
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newUsername, setNewUsername] = useState('');
@@ -32,6 +40,20 @@ export default function AdminSettingsPage() {
 
   const updateField = <K extends keyof SiteSettings>(key: K, val: SiteSettings[K]) => {
     setSettings((prev) => (prev ? { ...prev, [key]: val } : prev));
+  };
+
+  const persistSettings = async (): Promise<boolean> => {
+    const res = await fetch('/api/admin/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(settings),
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (data.settings) setSettings(data.settings);
+      return true;
+    }
+    return false;
   };
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -57,16 +79,64 @@ export default function AdminSettingsPage() {
     setSaving(true);
     setSavedMsg('');
     try {
-      const res = await fetch('/api/admin/settings', {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(settings),
-      });
-      if (res.ok) {
+      const ok = await persistSettings();
+      if (ok) {
         setSavedMsg('全站设置已保存并立即生效！');
       }
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleTestNotify = async () => {
+    setNotifyMsg('');
+    setNotifyErr('');
+    setTestingNotify(true);
+    try {
+      const saved = await persistSettings();
+      if (!saved) {
+        setNotifyErr('保存设置失败，请重试');
+        return;
+      }
+      const res = await fetch('/api/admin/notify/test', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) {
+        setNotifyErr(data.error || '测试发送失败，请检查配置');
+        return;
+      }
+      setNotifyMsg(data.message || '测试提醒已发送！请检查你的手机微信或邮箱。');
+    } catch {
+      setNotifyErr('网络异常，测试失败');
+    } finally {
+      setTestingNotify(false);
+    }
+  };
+
+  const handleRunCloudBackup = async () => {
+    setCloudMsg('');
+    setCloudErr('');
+    setRunningCloudBackup(true);
+    try {
+      const saved = await persistSettings();
+      if (!saved) {
+        setCloudErr('保存设置失败，请重试');
+        return;
+      }
+      const res = await fetch('/api/admin/backup/cloud', { method: 'POST' });
+      const data = await res.json();
+      if (!res.ok) {
+        setCloudErr(data.error || '云端备份失败，请检查 WebDAV 地址和账号密码');
+        return;
+      }
+      const sizeMb = data.size ? `${(data.size / (1024 * 1024)).toFixed(2)} MB` : '';
+      setCloudMsg(data.message || `云端备份成功！已上传 ${data.filename || '备份压缩包'}${sizeMb ? `（${sizeMb}）` : ''}。`);
+      // Refresh settings to display updated last_backup_at/status
+      const refreshed = await fetch('/api/admin/settings', { cache: 'no-store' }).then((r) => r.json());
+      if (refreshed.settings) setSettings(refreshed.settings);
+    } catch {
+      setCloudErr('网络异常，备份请求未能完成');
+    } finally {
+      setRunningCloudBackup(false);
     }
   };
 
@@ -97,9 +167,9 @@ export default function AdminSettingsPage() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <h1 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.5rem' }}>网站设置与数据备份</h1>
+          <h1 style={{ fontFamily: 'var(--font-serif)', fontSize: '1.5rem' }}>网站设置、提醒与备份</h1>
           <p style={{ fontSize: '0.86rem', color: 'var(--text-muted)' }}>
-            全站名称、头像、自我介绍、备案号与评论规则均可在这里零代码修改
+            全站信息、新评论推送提醒与 WebDAV 自动云端备份均可在这里零代码配置
           </p>
         </div>
         <a href="/api/admin/backup" className="btn btn-primary">
@@ -303,6 +373,233 @@ export default function AdminSettingsPage() {
         </div>
       </form>
 
+      {/* New Comment Instant Notification Card */}
+      <div className="admin-card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div>
+          <strong style={{ fontFamily: 'var(--font-serif)', fontSize: '1.1rem', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Bell size={18} style={{ color: 'var(--accent)' }} />
+            <span>新评论即时提醒（手机微信 / 邮箱）</span>
+          </strong>
+          <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: 4 }}>
+            有读者留言时自动推送到你的手机微信或邮箱，无需天天登录后台查看。两种方式任选其一或同时开启，留空则不提醒。
+          </p>
+        </div>
+
+        <div>
+          <label style={{ display: 'block', fontSize: '0.84rem', color: 'var(--text-muted)', marginBottom: 6 }}>
+            微信 / 手机推送地址（推荐，支持 Server酱、PushPlus、企业微信机器人、iPhone Bark）
+          </label>
+          <input
+            type="url"
+            className="input"
+            placeholder="例如：https://sctapi.ftqq.com/你的SendKey.send 或 https://api.day.app/你的Key/"
+            value={settings.notify_webhook_url || ''}
+            onChange={(e) => updateField('notify_webhook_url', e.target.value)}
+          />
+        </div>
+
+        <div
+          style={{
+            padding: 16,
+            borderRadius: 12,
+            background: 'var(--bg-soft)',
+            border: '1px solid var(--border)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 12,
+          }}
+        >
+          <div style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+            邮箱提醒（可选，填 QQ 邮箱 / 163 邮箱 SMTP 参数）
+          </div>
+          <div className="form-grid" style={{ marginBottom: 0 }}>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 4 }}>
+                SMTP 服务器
+              </label>
+              <input
+                type="text"
+                className="input"
+                placeholder="例如：smtp.qq.com"
+                value={settings.notify_smtp_host || ''}
+                onChange={(e) => updateField('notify_smtp_host', e.target.value)}
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 4 }}>
+                端口（常用 465）
+              </label>
+              <input
+                type="number"
+                className="input"
+                value={settings.notify_smtp_port || 465}
+                onChange={(e) => updateField('notify_smtp_port', Number(e.target.value) || 465)}
+              />
+            </div>
+          </div>
+          <div className="form-grid" style={{ marginBottom: 0 }}>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 4 }}>
+                发件邮箱账号
+              </label>
+              <input
+                type="email"
+                className="input"
+                placeholder="例如：123456@qq.com"
+                value={settings.notify_smtp_user || ''}
+                onChange={(e) => updateField('notify_smtp_user', e.target.value)}
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 4 }}>
+                邮箱授权码（不是登录密码）
+              </label>
+              <input
+                type="password"
+                className="input"
+                placeholder="在邮箱设置中开启 SMTP 获取授权码"
+                value={settings.notify_smtp_pass || ''}
+                onChange={(e) => updateField('notify_smtp_pass', e.target.value)}
+              />
+            </div>
+          </div>
+          <div>
+            <label style={{ display: 'block', fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 4 }}>
+              接收提醒的邮箱
+            </label>
+            <input
+              type="email"
+              className="input"
+              placeholder="填你平时查收邮件的邮箱地址"
+              value={settings.notify_email_to || ''}
+              onChange={(e) => updateField('notify_email_to', e.target.value)}
+            />
+          </div>
+        </div>
+
+        {notifyErr && <div style={{ color: 'var(--danger)', fontSize: '0.88rem' }}>{notifyErr}</div>}
+        {notifyMsg && (
+          <div style={{ color: 'var(--success)', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.88rem' }}>
+            <CheckCircle2 size={16} />
+            <span>{notifyMsg}</span>
+          </div>
+        )}
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+          <button type="button" className="btn btn-primary" disabled={testingNotify} onClick={handleTestNotify}>
+            <Send size={15} />
+            <span>{testingNotify ? '保存并发送中...' : '保存并发送测试提醒'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Automatic Cloud Backup (WebDAV) Card */}
+      <div className="admin-card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div>
+          <strong style={{ fontFamily: 'var(--font-serif)', fontSize: '1.1rem', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <CloudUpload size={18} style={{ color: 'var(--accent)' }} />
+            <span>自动云端备份（WebDAV 网盘 / NAS）</span>
+          </strong>
+          <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: 4 }}>
+            开启后，服务器每天凌晨 03:30 会自动把文章数据库与全部图片、视频、音频打包上传到你的网盘或家用 NAS（支持坚果云、群晖、飞牛 NAS、Alist 等）。
+          </p>
+        </div>
+
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '0.92rem' }}>
+          <input
+            type="checkbox"
+            checked={Boolean(settings.webdav_enabled)}
+            onChange={(e) => updateField('webdav_enabled', e.target.checked ? 1 : 0)}
+            style={{ width: 17, height: 17, accentColor: 'var(--accent)' }}
+          />
+          <span>开启每日自动云端备份</span>
+        </label>
+
+        <div>
+          <label style={{ display: 'block', fontSize: '0.84rem', color: 'var(--text-muted)', marginBottom: 6 }}>
+            WebDAV 目录地址
+          </label>
+          <input
+            type="url"
+            className="input"
+            placeholder="例如：https://dav.jianguoyun.com/dav/blog-backup/"
+            value={settings.webdav_url || ''}
+            onChange={(e) => updateField('webdav_url', e.target.value)}
+          />
+        </div>
+
+        <div className="form-grid" style={{ marginBottom: 0 }}>
+          <div>
+            <label style={{ display: 'block', fontSize: '0.84rem', color: 'var(--text-muted)', marginBottom: 6 }}>
+              网盘 / WebDAV 账号
+            </label>
+            <input
+              type="text"
+              className="input"
+              placeholder="例如：你的坚果云邮箱或 NAS 用户名"
+              value={settings.webdav_username || ''}
+              onChange={(e) => updateField('webdav_username', e.target.value)}
+            />
+          </div>
+          <div>
+            <label style={{ display: 'block', fontSize: '0.84rem', color: 'var(--text-muted)', marginBottom: 6 }}>
+              应用专用密码
+            </label>
+            <input
+              type="password"
+              className="input"
+              placeholder="坚果云在安全选项里生成应用密码"
+              value={settings.webdav_password || ''}
+              onChange={(e) => updateField('webdav_password', e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div style={{ maxWidth: 220 }}>
+          <label style={{ display: 'block', fontSize: '0.84rem', color: 'var(--text-muted)', marginBottom: 6 }}>
+            云端最多保留份数（自动清理更早的备份）
+          </label>
+          <input
+            type="number"
+            min={1}
+            max={30}
+            className="input"
+            value={settings.webdav_keep_count || 7}
+            onChange={(e) => updateField('webdav_keep_count', Math.min(30, Math.max(1, Number(e.target.value) || 7)))}
+          />
+        </div>
+
+        {(settings.webdav_last_backup_at || settings.webdav_last_status) && (
+          <div
+            style={{
+              padding: '10px 14px',
+              borderRadius: 10,
+              background: 'var(--bg-soft)',
+              fontSize: '0.84rem',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            <div>上次备份时间：{settings.webdav_last_backup_at ? new Date(settings.webdav_last_backup_at).toLocaleString('zh-CN') : '尚未运行'}</div>
+            {settings.webdav_last_status && <div style={{ marginTop: 4 }}>备份状态：{settings.webdav_last_status}</div>}
+          </div>
+        )}
+
+        {cloudErr && <div style={{ color: 'var(--danger)', fontSize: '0.88rem' }}>{cloudErr}</div>}
+        {cloudMsg && (
+          <div style={{ color: 'var(--success)', display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.88rem' }}>
+            <CheckCircle2 size={16} />
+            <span>{cloudMsg}</span>
+          </div>
+        )}
+
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+          <button type="button" className="btn btn-primary" disabled={runningCloudBackup} onClick={handleRunCloudBackup}>
+            <CloudUpload size={15} />
+            <span>{runningCloudBackup ? '正在打包并上传云端...' : '保存并立即测试备份到云端'}</span>
+          </button>
+        </div>
+      </div>
+
       {/* Change Admin Password */}
       <form className="admin-card" onSubmit={handlePasswordChange} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
         <strong style={{ fontFamily: 'var(--font-serif)', fontSize: '1.1rem', display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -345,3 +642,4 @@ export default function AdminSettingsPage() {
     </div>
   );
 }
+

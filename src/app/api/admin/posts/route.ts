@@ -9,8 +9,21 @@ export async function GET(req: NextRequest) {
 
   const status = req.nextUrl.searchParams.get('status') || '';
   const db = getDb();
-  const where = status === 'draft' || status === 'published' ? 'WHERE p.status = ?' : '';
-  const params = where ? [status] : [];
+  const nowIso = new Date().toISOString();
+  let where = '';
+  const params: unknown[] = [];
+
+  if (status === 'draft') {
+    where = "WHERE p.status = 'draft'";
+  } else if (status === 'scheduled') {
+    where = "WHERE p.status = 'published' AND p.published_at > ?";
+    params.push(nowIso);
+  } else if (status === 'published') {
+    where = "WHERE p.status = 'published' AND p.published_at <= ?";
+    params.push(nowIso);
+  } else if (status === 'private') {
+    where = "WHERE p.visibility IN ('private', 'password')";
+  }
 
   const rows = db
     .prepare(`
@@ -23,7 +36,7 @@ export async function GET(req: NextRequest) {
     `)
     .all(...params) as Record<string, unknown>[];
 
-  return NextResponse.json({ posts: rows.map(parsePostRow) });
+  return NextResponse.json({ posts: rows.map((r) => parsePostRow(r, true)) });
 }
 
 export async function POST(req: NextRequest) {
@@ -35,6 +48,15 @@ export async function POST(req: NextRequest) {
 
   const title = String(body.title || '').trim();
   if (!title) return NextResponse.json({ error: '请填写文章标题' }, { status: 400 });
+
+  const visibility =
+    body.visibility === 'private' || body.visibility === 'password' ? body.visibility : 'public';
+  const accessPassword = visibility === 'password' ? String(body.access_password || '').trim().slice(0, 64) : '';
+  const passwordHint = visibility === 'password' ? String(body.password_hint || '').trim().slice(0, 80) : '';
+
+  if (visibility === 'password' && !accessPassword) {
+    return NextResponse.json({ error: '已选择加密文章，请设置一个访问密码' }, { status: 400 });
+  }
 
   const db = getDb();
   let slug = slugify(String(body.slug || title));
@@ -59,15 +81,23 @@ export async function POST(req: NextRequest) {
   const isPinned = body.is_pinned ? 1 : 0;
   const hasVideo = detectHasVideo(contentHtml) ? 1 : 0;
   const nowIso = new Date().toISOString();
-  const publishedAt = body.published_at ? new Date(String(body.published_at)).toISOString() : nowIso;
+
+  let publishedAt = nowIso;
+  if (body.published_at) {
+    const parsedDate = new Date(String(body.published_at));
+    if (!Number.isNaN(parsedDate.getTime())) {
+      publishedAt = parsedDate.toISOString();
+    }
+  }
 
   const result = db
     .prepare(`
       INSERT INTO posts (
         title, slug, excerpt, cover_image, content_html, content_text,
-        category_id, tags, status, is_pinned, has_video, views, likes,
+        category_id, tags, status, visibility, access_password, password_hint,
+        is_pinned, has_video, views, likes,
         published_at, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, ?)
     `)
     .run(
       title,
@@ -79,6 +109,9 @@ export async function POST(req: NextRequest) {
       categoryId,
       JSON.stringify(tags),
       status,
+      visibility,
+      accessPassword,
+      passwordHint,
       isPinned,
       hasVideo,
       publishedAt,
@@ -90,5 +123,5 @@ export async function POST(req: NextRequest) {
     .prepare('SELECT * FROM posts WHERE id = ?')
     .get(Number(result.lastInsertRowid)) as Record<string, unknown>;
 
-  return NextResponse.json({ post: parsePostRow(created) }, { status: 201 });
+  return NextResponse.json({ post: parsePostRow(created, false) }, { status: 201 });
 }

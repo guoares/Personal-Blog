@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Node, mergeAttributes } from '@tiptap/core';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
@@ -24,6 +24,7 @@ import {
   Link2,
   List,
   ListOrdered,
+  Music,
   Quote,
   Underline as UnderlineIcon,
   Upload,
@@ -60,6 +61,33 @@ const VideoNode = Node.create({
   },
 });
 
+// Custom TipTap Audio Node for native HTML5 audio / background music playback inside articles
+const AudioNode = Node.create({
+  name: 'audio',
+  group: 'block',
+  atom: true,
+  draggable: true,
+  addAttributes() {
+    return {
+      src: { default: null },
+      controls: { default: true },
+      preload: { default: 'metadata' },
+    };
+  },
+  parseHTML() {
+    return [{ tag: 'audio[src]' }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return [
+      'audio',
+      mergeAttributes(HTMLAttributes, {
+        controls: 'controls',
+        preload: 'metadata',
+      }),
+    ];
+  },
+});
+
 interface RichTextEditorProps {
   value: string;
   onChange: (html: string) => void;
@@ -69,7 +97,7 @@ interface RichTextEditorProps {
 interface UploadResult {
   url: string;
   posterUrl?: string;
-  media_type: 'image' | 'video';
+  media_type: 'image' | 'video' | 'audio';
 }
 
 function formatMB(bytes: number): string {
@@ -79,11 +107,12 @@ function formatMB(bytes: number): string {
 export function RichTextEditor({
   value,
   onChange,
-  placeholder = '在这里开始写作吧…… 支持直接拖拽或 Ctrl+V 粘贴照片，也可以点击上方按钮上传视频（自动高清压缩）。',
+  placeholder = '在这里开始写作吧…… 支持直接拖拽或 Ctrl+V 粘贴照片，也可以点击上方按钮插入视频或音频。',
 }: RichTextEditorProps) {
   const imageInputRef = useRef<HTMLInputElement>(null);
   const videoInputRef = useRef<HTMLInputElement>(null);
-  const [uploading, setUploading] = useState<'image' | 'video' | null>(null);
+  const audioInputRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState<'image' | 'video' | 'audio' | null>(null);
   const [compressProgress, setCompressProgress] = useState<number | null>(null);
   const [statusLabel, setStatusLabel] = useState('');
   const [uploadNotice, setUploadNotice] = useState('');
@@ -140,8 +169,16 @@ export function RichTextEditor({
     setUploadNotice('');
     setCompressProgress(null);
     const isVideo = file.type.startsWith('video/') || /\.(mp4|webm|mov|m4v)$/i.test(file.name);
-    setUploading(isVideo ? 'video' : 'image');
-    setStatusLabel(isVideo ? '正在上传视频文件，请保持页面不要关闭...' : '正在上传图片...');
+    const isAudio = file.type.startsWith('audio/') || /\.(mp3|m4a|wav|ogg|aac|flac)$/i.test(file.name);
+    const kind: 'image' | 'video' | 'audio' = isVideo ? 'video' : isAudio ? 'audio' : 'image';
+    setUploading(kind);
+    setStatusLabel(
+      kind === 'video'
+        ? '正在上传视频文件，请保持页面不要关闭...'
+        : kind === 'audio'
+          ? '正在上传音频文件...'
+          : '正在上传图片...'
+    );
 
     try {
       const fd = new FormData();
@@ -157,6 +194,10 @@ export function RichTextEditor({
         setCompressProgress(2);
         setStatusLabel('上传完成，开始高清压缩视频...');
         return await pollVideoJob(data.job_id);
+      }
+
+      if (data.media_type === 'audio') {
+        setUploadNotice('音频上传完成，已自动插入文章！');
       }
 
       return { url: data.url, media_type: data.media_type };
@@ -180,6 +221,7 @@ export function RichTextEditor({
       TextAlign.configure({ types: ['heading', 'paragraph'] }),
       Placeholder.configure({ placeholder }),
       VideoNode,
+      AudioNode,
     ],
     content: value,
     immediatelyRender: false,
@@ -210,7 +252,12 @@ export function RichTextEditor({
         const files = event.dataTransfer?.files;
         if (!files || files.length === 0) return false;
         const file = files[0];
-        if (file.type.startsWith('image/') || file.type.startsWith('video/')) {
+        if (
+          file.type.startsWith('image/') ||
+          file.type.startsWith('video/') ||
+          file.type.startsWith('audio/') ||
+          /\.(mp3|m4a|wav|ogg|aac|flac)$/i.test(file.name)
+        ) {
           event.preventDefault();
           uploadMedia(file).then((uploaded) => {
             if (!uploaded || !editor) return;
@@ -223,6 +270,15 @@ export function RichTextEditor({
                   attrs: { src: uploaded.url, poster: uploaded.posterUrl || null },
                 })
                 .run();
+            } else if (uploaded.media_type === 'audio') {
+              editor
+                .chain()
+                .focus()
+                .insertContent({
+                  type: 'audio',
+                  attrs: { src: uploaded.url },
+                })
+                .run();
             } else {
               editor.chain().focus().setImage({ src: uploaded.url }).run();
             }
@@ -233,6 +289,14 @@ export function RichTextEditor({
       },
     },
   });
+
+  // Sync external updates (e.g., recovering an auto-saved local draft)
+  useEffect(() => {
+    if (!editor) return;
+    if (value !== editor.getHTML()) {
+      editor.commands.setContent(value || '', false);
+    }
+  }, [editor, value]);
 
   if (!editor) return null;
 
@@ -258,6 +322,23 @@ export function RichTextEditor({
         .insertContent({
           type: 'video',
           attrs: { src: uploaded.url, poster: uploaded.posterUrl || null },
+        })
+        .run();
+    }
+  };
+
+  const handleAudioPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const uploaded = await uploadMedia(file);
+    if (uploaded) {
+      editor
+        .chain()
+        .focus()
+        .insertContent({
+          type: 'audio',
+          attrs: { src: uploaded.url },
         })
         .run();
     }
@@ -401,6 +482,18 @@ export function RichTextEditor({
           <span>{uploading === 'video' ? '视频处理中...' : '插入视频'}</span>
         </button>
 
+        <button
+          type="button"
+          className="tool-btn"
+          style={{ color: 'var(--text)', fontWeight: 600 }}
+          onClick={() => audioInputRef.current?.click()}
+          disabled={uploading !== null}
+          title="上传 MP3 / M4A / WAV 等音频插入文章"
+        >
+          <Music size={15} />
+          <span>{uploading === 'audio' ? '传音频中...' : '插入音频'}</span>
+        </button>
+
         <input
           ref={imageInputRef}
           type="file"
@@ -413,6 +506,13 @@ export function RichTextEditor({
           type="file"
           accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v"
           onChange={handleVideoPick}
+          style={{ display: 'none' }}
+        />
+        <input
+          ref={audioInputRef}
+          type="file"
+          accept="audio/*,.mp3,.m4a,.wav,.ogg,.aac,.flac"
+          onChange={handleAudioPick}
           style={{ display: 'none' }}
         />
       </div>
@@ -483,3 +583,4 @@ export function RichTextEditor({
     </div>
   );
 }
+

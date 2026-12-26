@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { hashPassword } from './auth';
 import { extractPlainText, detectHasVideo } from './html';
-import type { Category, Comment, FriendLink, GalleryItem, MediaFile, Post, SiteSettings } from './types';
+import type { AnalyticsSummary, Category, Comment, FriendLink, GalleryItem, MediaFile, Post, SiteSettings } from './types';
 
 export function getDataDir(): string {
   const dir = process.env.DATA_DIR || path.join(process.cwd(), 'data');
@@ -39,6 +39,7 @@ export function getDb(): Database.Database {
   db.pragma('busy_timeout = 5000');
 
   initSchema(db);
+  migrateSchema(db);
   seedIfEmpty(db);
 
   globalForDb.__personalBlogDb = db;
@@ -64,7 +65,20 @@ function initSchema(db: Database.Database) {
       icp_number TEXT NOT NULL DEFAULT '',
       comment_require_approval INTEGER NOT NULL DEFAULT 0,
       admin_username TEXT NOT NULL DEFAULT 'admin',
-      admin_password_hash TEXT NOT NULL
+      admin_password_hash TEXT NOT NULL,
+      notify_webhook_url TEXT NOT NULL DEFAULT '',
+      notify_smtp_host TEXT NOT NULL DEFAULT '',
+      notify_smtp_port INTEGER NOT NULL DEFAULT 465,
+      notify_smtp_user TEXT NOT NULL DEFAULT '',
+      notify_smtp_pass TEXT NOT NULL DEFAULT '',
+      notify_email_to TEXT NOT NULL DEFAULT '',
+      webdav_enabled INTEGER NOT NULL DEFAULT 0,
+      webdav_url TEXT NOT NULL DEFAULT '',
+      webdav_username TEXT NOT NULL DEFAULT '',
+      webdav_password TEXT NOT NULL DEFAULT '',
+      webdav_keep_count INTEGER NOT NULL DEFAULT 7,
+      webdav_last_backup_at TEXT NOT NULL DEFAULT '',
+      webdav_last_status TEXT NOT NULL DEFAULT ''
     );
 
     CREATE TABLE IF NOT EXISTS categories (
@@ -86,6 +100,9 @@ function initSchema(db: Database.Database) {
       category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL,
       tags TEXT NOT NULL DEFAULT '[]',
       status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'published')),
+      visibility TEXT NOT NULL DEFAULT 'public' CHECK (visibility IN ('public', 'password', 'private')),
+      access_password TEXT NOT NULL DEFAULT '',
+      password_hint TEXT NOT NULL DEFAULT '',
       is_pinned INTEGER NOT NULL DEFAULT 0,
       has_video INTEGER NOT NULL DEFAULT 0,
       views INTEGER NOT NULL DEFAULT 0,
@@ -136,16 +153,81 @@ function initSchema(db: Database.Database) {
       filename TEXT NOT NULL,
       original_name TEXT NOT NULL,
       mime_type TEXT NOT NULL,
-      media_type TEXT NOT NULL DEFAULT 'image' CHECK (media_type IN ('image', 'video')),
+      media_type TEXT NOT NULL DEFAULT 'image' CHECK (media_type IN ('image', 'video', 'audio')),
       size INTEGER NOT NULL DEFAULT 0,
       url TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS visit_logs (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      visit_date TEXT NOT NULL,
+      path TEXT NOT NULL,
+      device TEXT NOT NULL DEFAULT 'desktop',
+      visitor_hash TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
 
     CREATE INDEX IF NOT EXISTS idx_posts_status_pub ON posts(status, is_pinned DESC, published_at DESC);
     CREATE INDEX IF NOT EXISTS idx_posts_category ON posts(category_id);
     CREATE INDEX IF NOT EXISTS idx_comments_post ON comments(post_id, status, created_at);
+    CREATE INDEX IF NOT EXISTS idx_visit_logs_date ON visit_logs(visit_date);
+    CREATE INDEX IF NOT EXISTS idx_visit_logs_date_hash ON visit_logs(visit_date, visitor_hash);
   `);
+}
+
+function addColumnIfMissing(db: Database.Database, table: string, column: string, definition: string) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (!cols.some((c) => c.name === column)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
+function migrateSchema(db: Database.Database) {
+  // Post visibility & password lock columns
+  addColumnIfMissing(db, 'posts', 'visibility', "TEXT NOT NULL DEFAULT 'public'");
+  addColumnIfMissing(db, 'posts', 'access_password', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing(db, 'posts', 'password_hint', "TEXT NOT NULL DEFAULT ''");
+
+  // Notification & WebDAV cloud backup settings columns
+  addColumnIfMissing(db, 'site_settings', 'notify_webhook_url', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing(db, 'site_settings', 'notify_smtp_host', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing(db, 'site_settings', 'notify_smtp_port', 'INTEGER NOT NULL DEFAULT 465');
+  addColumnIfMissing(db, 'site_settings', 'notify_smtp_user', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing(db, 'site_settings', 'notify_smtp_pass', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing(db, 'site_settings', 'notify_email_to', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing(db, 'site_settings', 'webdav_enabled', 'INTEGER NOT NULL DEFAULT 0');
+  addColumnIfMissing(db, 'site_settings', 'webdav_url', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing(db, 'site_settings', 'webdav_username', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing(db, 'site_settings', 'webdav_password', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing(db, 'site_settings', 'webdav_keep_count', 'INTEGER NOT NULL DEFAULT 7');
+  addColumnIfMissing(db, 'site_settings', 'webdav_last_backup_at', "TEXT NOT NULL DEFAULT ''");
+  addColumnIfMissing(db, 'site_settings', 'webdav_last_status', "TEXT NOT NULL DEFAULT ''");
+
+  // Upgrade media_files CHECK constraint to allow 'audio' on pre-existing databases
+  const mediaTable = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'media_files'")
+    .get() as { sql?: string } | undefined;
+  if (mediaTable?.sql && !mediaTable.sql.includes("'audio'")) {
+    db.exec(`
+      BEGIN TRANSACTION;
+      CREATE TABLE media_files_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        filename TEXT NOT NULL,
+        original_name TEXT NOT NULL,
+        mime_type TEXT NOT NULL,
+        media_type TEXT NOT NULL DEFAULT 'image' CHECK (media_type IN ('image', 'video', 'audio')),
+        size INTEGER NOT NULL DEFAULT 0,
+        url TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+      INSERT INTO media_files_new (id, filename, original_name, mime_type, media_type, size, url, created_at)
+      SELECT id, filename, original_name, mime_type, media_type, size, url, created_at FROM media_files;
+      DROP TABLE media_files;
+      ALTER TABLE media_files_new RENAME TO media_files;
+      COMMIT;
+    `);
+  }
 }
 
 function seedIfEmpty(db: Database.Database) {
@@ -367,19 +449,41 @@ function seedIfEmpty(db: Database.Database) {
 }
 
 // Query Helpers
-export function getSiteSettings(includePasswordHash = false): SiteSettings {
+export function getSiteSettings(includeSecrets = false): SiteSettings {
   const db = getDb();
   const row = db.prepare('SELECT * FROM site_settings WHERE id = 1').get() as SiteSettings;
-  if (!includePasswordHash) {
-    const { admin_password_hash: _, ...safe } = row;
-    return safe;
+  if (!includeSecrets) {
+    const {
+      admin_password_hash: _a,
+      notify_webhook_url: _b,
+      notify_smtp_pass: _c,
+      webdav_password: _d,
+      ...safe
+    } = row;
+    return {
+      ...safe,
+      notify_webhook_url: '',
+      notify_smtp_pass: '',
+      webdav_password: '',
+    };
   }
   return row;
 }
 
+export function getAdminSiteSettings(): SiteSettings {
+  const db = getDb();
+  const row = db.prepare('SELECT * FROM site_settings WHERE id = 1').get() as SiteSettings;
+  const { admin_password_hash: _, ...adminSafe } = row;
+  return adminSafe;
+}
+
 export function getCategoriesWithCount(publishedOnly = true): Category[] {
   const db = getDb();
-  const where = publishedOnly ? "AND p.status = 'published'" : '';
+  const nowIso = new Date().toISOString();
+  const where = publishedOnly
+    ? "AND p.status = 'published' AND p.published_at <= ? AND p.visibility != 'private'"
+    : '';
+  const params = publishedOnly ? [nowIso] : [];
   return db
     .prepare(`
       SELECT c.*, COUNT(p.id) as post_count
@@ -388,10 +492,10 @@ export function getCategoriesWithCount(publishedOnly = true): Category[] {
       GROUP BY c.id
       ORDER BY c.sort_order ASC, c.id ASC
     `)
-    .all() as Category[];
+    .all(...params) as Category[];
 }
 
-export function parsePostRow(row: Record<string, unknown>): Post {
+export function parsePostRow(row: Record<string, unknown>, stripPassword = false): Post {
   let tags: string[] = [];
   try {
     const parsed = JSON.parse(String(row.tags || '[]'));
@@ -399,10 +503,15 @@ export function parsePostRow(row: Record<string, unknown>): Post {
   } catch {
     tags = [];
   }
-  return {
+  const post = {
     ...(row as unknown as Post),
+    visibility: (row.visibility as Post['visibility']) || 'public',
     tags,
   };
+  if (stripPassword) {
+    delete post.access_password;
+  }
+  return post;
 }
 
 export function getPublishedPosts(options?: {
@@ -410,10 +519,16 @@ export function getPublishedPosts(options?: {
   tag?: string;
   limit?: number;
   offset?: number;
+  excludePassword?: boolean;
 }): Post[] {
   const db = getDb();
-  const conditions = ["p.status = 'published'"];
-  const params: unknown[] = [];
+  const nowIso = new Date().toISOString();
+  const conditions = [
+    "p.status = 'published'",
+    'p.published_at <= ?',
+    options?.excludePassword ? "p.visibility = 'public'" : "p.visibility != 'private'",
+  ];
+  const params: unknown[] = [nowIso];
 
   if (options?.categorySlug) {
     conditions.push('c.slug = ?');
@@ -443,27 +558,32 @@ export function getPublishedPosts(options?: {
   }
 
   const rows = db.prepare(sql).all(...params) as Record<string, unknown>[];
-  return rows.map(parsePostRow);
+  return rows.map((r) => parsePostRow(r, true));
 }
 
 export function getPopularPosts(limit = 10): Post[] {
   const db = getDb();
+  const nowIso = new Date().toISOString();
   const rows = db
     .prepare(`
       SELECT p.*,
              (SELECT COUNT(*) FROM comments cm WHERE cm.post_id = p.id AND cm.status = 'approved') as comment_count
       FROM posts p
-      WHERE p.status = 'published'
+      WHERE p.status = 'published' AND p.published_at <= ? AND p.visibility != 'private'
       ORDER BY p.views DESC, p.likes DESC, p.published_at DESC, p.id DESC
       LIMIT ?
     `)
-    .all(limit) as Record<string, unknown>[];
-  return rows.map(parsePostRow);
+    .all(nowIso, limit) as Record<string, unknown>[];
+  return rows.map((r) => parsePostRow(r, true));
 }
 
-export function getPostBySlug(slug: string, includeDraft = false): Post | null {
+export function getPostBySlug(slug: string, includeUnpublished = false): Post | null {
   const db = getDb();
-  const statusFilter = includeDraft ? '' : "AND p.status = 'published'";
+  const nowIso = new Date().toISOString();
+  const statusFilter = includeUnpublished
+    ? ''
+    : "AND p.status = 'published' AND p.published_at <= ? AND p.visibility != 'private'";
+  const params: unknown[] = includeUnpublished ? [slug] : [slug, nowIso];
   const row = db
     .prepare(`
       SELECT p.*, c.name as category_name, c.slug as category_slug,
@@ -472,8 +592,8 @@ export function getPostBySlug(slug: string, includeDraft = false): Post | null {
       LEFT JOIN categories c ON c.id = p.category_id
       WHERE p.slug = ? ${statusFilter}
     `)
-    .get(slug) as Record<string, unknown> | undefined;
-  return row ? parsePostRow(row) : null;
+    .get(...params) as Record<string, unknown> | undefined;
+  return row ? parsePostRow(row, false) : null;
 }
 
 export function getAdjacentPosts(publishedAt: string, id: number): {
@@ -481,21 +601,24 @@ export function getAdjacentPosts(publishedAt: string, id: number): {
   next: { title: string; slug: string } | null;
 } {
   const db = getDb();
+  const nowIso = new Date().toISOString();
   const prev = db
     .prepare(`
       SELECT title, slug FROM posts
-      WHERE status = 'published' AND (published_at < ? OR (published_at = ? AND id < ?))
+      WHERE status = 'published' AND published_at <= ? AND visibility != 'private'
+        AND (published_at < ? OR (published_at = ? AND id < ?))
       ORDER BY published_at DESC, id DESC LIMIT 1
     `)
-    .get(publishedAt, publishedAt, id) as { title: string; slug: string } | undefined;
+    .get(nowIso, publishedAt, publishedAt, id) as { title: string; slug: string } | undefined;
 
   const next = db
     .prepare(`
       SELECT title, slug FROM posts
-      WHERE status = 'published' AND (published_at > ? OR (published_at = ? AND id > ?))
+      WHERE status = 'published' AND published_at <= ? AND visibility != 'private'
+        AND (published_at > ? OR (published_at = ? AND id > ?))
       ORDER BY published_at ASC, id ASC LIMIT 1
     `)
-    .get(publishedAt, publishedAt, id) as { title: string; slug: string } | undefined;
+    .get(nowIso, publishedAt, publishedAt, id) as { title: string; slug: string } | undefined;
 
   return { prev: prev || null, next: next || null };
 }
@@ -529,9 +652,10 @@ export function getFriendLinks(activeOnly = true): FriendLink[] {
 
 export function getAllTags(): { name: string; count: number }[] {
   const db = getDb();
+  const nowIso = new Date().toISOString();
   const rows = db
-    .prepare("SELECT tags FROM posts WHERE status = 'published'")
-    .all() as { tags: string }[];
+    .prepare("SELECT tags FROM posts WHERE status = 'published' AND published_at <= ? AND visibility != 'private'")
+    .all(nowIso) as { tags: string }[];
   const map = new Map<string, number>();
   for (const r of rows) {
     try {
@@ -557,3 +681,93 @@ export function getMediaFiles(): MediaFile[] {
     .prepare('SELECT * FROM media_files ORDER BY created_at DESC, id DESC')
     .all() as MediaFile[];
 }
+
+// Privacy-friendly visitor analytics helpers (auto-pruned to 90 days)
+export function getLocalDateStr(date = new Date()): string {
+  // Format in Asia/Shanghai (+8) so "today" & "this month" match China local time
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const y = parts.find((p) => p.type === 'year')?.value || '2026';
+  const m = parts.find((p) => p.type === 'month')?.value || '01';
+  const d = parts.find((p) => p.type === 'day')?.value || '01';
+  return `${y}-${m}-${d}`;
+}
+
+let lastPruneTime = 0;
+
+export function recordVisit(params: { path: string; device: 'mobile' | 'desktop'; visitorHash: string }) {
+  const db = getDb();
+  const now = new Date();
+  const visitDate = getLocalDateStr(now);
+  db.prepare(
+    'INSERT INTO visit_logs (visit_date, path, device, visitor_hash, created_at) VALUES (?, ?, ?, ?, ?)'
+  ).run(visitDate, params.path.slice(0, 180), params.device, params.visitorHash, now.toISOString());
+
+  // Prune records older than 90 days at most once per hour
+  if (Date.now() - lastPruneTime > 3600_000) {
+    lastPruneTime = Date.now();
+    const cutoffDate = getLocalDateStr(new Date(Date.now() - 90 * 86400_000));
+    db.prepare('DELETE FROM visit_logs WHERE visit_date < ?').run(cutoffDate);
+  }
+}
+
+export function getAnalyticsSummary(): AnalyticsSummary {
+  const db = getDb();
+  const today = getLocalDateStr();
+  const monthPrefix = `${today.slice(0, 7)}%`;
+
+  const todayRow = db
+    .prepare(
+      'SELECT COUNT(*) as pv, COUNT(DISTINCT visitor_hash) as uv FROM visit_logs WHERE visit_date = ?'
+    )
+    .get(today) as { pv: number; uv: number };
+
+  const monthRow = db
+    .prepare(
+      'SELECT COUNT(*) as pv, COUNT(DISTINCT visitor_hash) as uv FROM visit_logs WHERE visit_date LIKE ?'
+    )
+    .get(monthPrefix) as { pv: number; uv: number };
+
+  const deviceRows = db
+    .prepare(
+      'SELECT device, COUNT(*) as cnt FROM visit_logs WHERE visit_date LIKE ? GROUP BY device'
+    )
+    .all(monthPrefix) as Array<{ device: string; cnt: number }>;
+
+  let mobileCount = 0;
+  let desktopCount = 0;
+  for (const r of deviceRows) {
+    if (r.device === 'mobile') mobileCount += r.cnt;
+    else desktopCount += r.cnt;
+  }
+  const totalDevice = mobileCount + desktopCount;
+  const mobilePct = totalDevice > 0 ? Math.round((mobileCount / totalDevice) * 100) : 0;
+  const desktopPct = totalDevice > 0 ? 100 - mobilePct : 0;
+
+  // Last 7 days trend
+  const daily_trend: Array<{ date: string; pv: number; uv: number }> = [];
+  for (let i = 6; i >= 0; i -= 1) {
+    const dStr = getLocalDateStr(new Date(Date.now() - i * 86400_000));
+    const r = db
+      .prepare(
+        'SELECT COUNT(*) as pv, COUNT(DISTINCT visitor_hash) as uv FROM visit_logs WHERE visit_date = ?'
+      )
+      .get(dStr) as { pv: number; uv: number };
+    daily_trend.push({ date: dStr.slice(5), pv: r.pv || 0, uv: r.uv || 0 });
+  }
+
+  return {
+    today_pv: todayRow?.pv || 0,
+    today_uv: todayRow?.uv || 0,
+    month_pv: monthRow?.pv || 0,
+    month_uv: monthRow?.uv || 0,
+    mobile_pct: mobilePct,
+    desktop_pct: desktopPct,
+    daily_trend,
+  };
+}
+

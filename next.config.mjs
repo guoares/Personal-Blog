@@ -1,7 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   output: 'standalone',
-  serverExternalPackages: ['better-sqlite3', 'archiver'],
+  serverExternalPackages: ['better-sqlite3', 'archiver', 'nodemailer'],
   images: {
     unoptimized: true,
   },

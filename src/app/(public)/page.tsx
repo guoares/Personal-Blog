@@ -1,6 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
-import { ArrowUpRight, Calendar, Eye, Flame, Heart, Link2, MessageCircle, Pin } from 'lucide-react';
+import { ArrowUpRight, Calendar, Eye, Flame, Heart, Link2, Lock, MessageCircle, Pin } from 'lucide-react';
 import { getFriendLinks, getPopularPosts, getPublishedPosts, getSiteSettings } from '@/lib/db';
 import { estimateReadingMinutes, formatDateShort } from '@/lib/html';
 
@@ -84,6 +84,7 @@ export default async function HomePage({
             ) : (
               posts.map((post) => {
                 const readMin = estimateReadingMinutes(post.content_text);
+                const isPassword = post.visibility === 'password';
                 return (
                   <Link
                     key={post.id}
@@ -92,16 +93,26 @@ export default async function HomePage({
                   >
                     <div className="post-card-body">
                       <div>
-                        {post.is_pinned ? (
+                        {(post.is_pinned || isPassword) ? (
                           <div className="post-badges">
-                            <span className="badge badge-accent">
-                              <Pin size={12} />
-                              <span>置顶精选</span>
-                            </span>
+                            {post.is_pinned ? (
+                              <span className="badge badge-accent">
+                                <Pin size={12} />
+                                <span>置顶精选</span>
+                              </span>
+                            ) : null}
+                            {isPassword ? (
+                              <span className="badge">
+                                <Lock size={12} />
+                                <span>密码阅读</span>
+                              </span>
+                            ) : null}
                           </div>
                         ) : null}
                         <h2 className="post-card-title">{post.title}</h2>
-                        <p className="post-card-excerpt">{post.excerpt}</p>
+                        <p className="post-card-excerpt">
+                          {isPassword ? '本文已设置密码保护，点击输入密码阅读。' : post.excerpt}
+                        </p>
                       </div>
 
                       <div className="post-card-meta">

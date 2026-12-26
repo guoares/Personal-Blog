@@ -15,7 +15,7 @@ function escapeXml(str: string): string {
 export async function GET() {
   const settings = getSiteSettings();
   const baseUrl = (settings.site_url || 'https://blog.bh9fdz.cn').replace(/\/+$/, '');
-  const posts = getPublishedPosts({ limit: 30 });
+  const posts = getPublishedPosts({ limit: 30, excludePassword: true });
 
   const items = posts
     .map((p) => {

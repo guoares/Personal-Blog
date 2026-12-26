@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server';
 
 const SESSION_COOKIE = 'pb_admin_session';
 const SESSION_MAX_AGE = 60 * 60 * 24 * 14; // 14 days
+const UNLOCK_MAX_AGE = 60 * 60 * 24 * 30; // 30 days
 
 function getSessionSecret(): string {
   return process.env.SESSION_SECRET || 'warm-personal-blog-default-secret-change-in-env';
@@ -92,7 +93,47 @@ export function clearSessionCookie(response: NextResponse): void {
   });
 }
 
-// Simple in-memory rate limiter for login and public comment submission
+// Signed cookie token for password-protected posts
+export function createPostUnlockToken(postId: number, accessPassword: string): string {
+  return crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(`post-unlock:${postId}:${accessPassword}`)
+    .digest('base64url');
+}
+
+export async function isPostUnlocked(postId: number, accessPassword: string): Promise<boolean> {
+  if (!accessPassword) return true;
+  const cookieStore = await cookies();
+  const token = cookieStore.get(`pb_unlock_${postId}`)?.value;
+  if (!token) return false;
+  const expected = createPostUnlockToken(postId, accessPassword);
+  const a = Buffer.from(token);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+export function setPostUnlockCookie(response: NextResponse, postId: number, accessPassword: string): void {
+  const token = createPostUnlockToken(postId, accessPassword);
+  response.cookies.set(`pb_unlock_${postId}`, token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production' && process.env.ALLOW_HTTP_COOKIE !== '1',
+    path: '/',
+    maxAge: UNLOCK_MAX_AGE,
+  });
+}
+
+// Privacy-friendly daily salted visitor hash (never stores raw IP)
+export function createDailyVisitorHash(ip: string, ua: string, dateStr: string): string {
+  return crypto
+    .createHmac('sha256', getSessionSecret())
+    .update(`${dateStr}|${ip}|${ua.slice(0, 120)}`)
+    .digest('hex')
+    .slice(0, 16);
+}
+
+// Simple in-memory rate limiter for login, unlock, and public comment submission
 const rateStore = new Map<string, { count: number; resetAt: number }>();
 
 export function checkRateLimit(key: string, maxAttempts: number, windowMs: number): boolean {

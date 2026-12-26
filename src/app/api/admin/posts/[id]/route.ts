@@ -17,7 +17,7 @@ export async function GET(
     | undefined;
   if (!row) return NextResponse.json({ error: '文章不存在' }, { status: 404 });
 
-  return NextResponse.json({ post: parsePostRow(row) });
+  return NextResponse.json({ post: parsePostRow(row, false) });
 }
 
 export async function PUT(
@@ -40,6 +40,25 @@ export async function PUT(
 
   const title = String(body.title ?? current.title).trim();
   if (!title) return NextResponse.json({ error: '请填写文章标题' }, { status: 400 });
+
+  const visibility =
+    body.visibility !== undefined
+      ? body.visibility === 'private' || body.visibility === 'password'
+        ? body.visibility
+        : 'public'
+      : String(current.visibility || 'public');
+  const accessPassword =
+    visibility === 'password'
+      ? String(body.access_password ?? current.access_password ?? '').trim().slice(0, 64)
+      : '';
+  const passwordHint =
+    visibility === 'password'
+      ? String(body.password_hint ?? current.password_hint ?? '').trim().slice(0, 80)
+      : '';
+
+  if (visibility === 'password' && !accessPassword) {
+    return NextResponse.json({ error: '已选择加密文章，请设置一个访问密码' }, { status: 400 });
+  }
 
   let slug = String(body.slug ?? current.slug).trim();
   if (!slug) slug = slugify(title);
@@ -87,17 +106,22 @@ export async function PUT(
   const isPinned = body.is_pinned !== undefined ? (body.is_pinned ? 1 : 0) : Number(current.is_pinned);
   const hasVideo = detectHasVideo(contentHtml) ? 1 : 0;
   const nowIso = new Date().toISOString();
-  const publishedAt =
-    status === 'published' && current.status === 'draft'
-      ? nowIso
-      : body.published_at
-      ? new Date(String(body.published_at)).toISOString()
-      : String(current.published_at);
+
+  let publishedAt = String(current.published_at);
+  if (body.published_at) {
+    const parsedDate = new Date(String(body.published_at));
+    if (!Number.isNaN(parsedDate.getTime())) {
+      publishedAt = parsedDate.toISOString();
+    }
+  } else if (status === 'published' && current.status === 'draft') {
+    publishedAt = nowIso;
+  }
 
   db.prepare(`
     UPDATE posts SET
       title = ?, slug = ?, excerpt = ?, cover_image = ?, content_html = ?, content_text = ?,
-      category_id = ?, tags = ?, status = ?, is_pinned = ?, has_video = ?, published_at = ?, updated_at = ?
+      category_id = ?, tags = ?, status = ?, visibility = ?, access_password = ?, password_hint = ?,
+      is_pinned = ?, has_video = ?, published_at = ?, updated_at = ?
     WHERE id = ?
   `).run(
     title,
@@ -109,6 +133,9 @@ export async function PUT(
     categoryId,
     tagsJson,
     status,
+    visibility,
+    accessPassword,
+    passwordHint,
     isPinned,
     hasVideo,
     publishedAt,
@@ -117,7 +144,7 @@ export async function PUT(
   );
 
   const updated = db.prepare('SELECT * FROM posts WHERE id = ?').get(postId) as Record<string, unknown>;
-  return NextResponse.json({ post: parsePostRow(updated) });
+  return NextResponse.json({ post: parsePostRow(updated, false) });
 }
 
 export async function DELETE(

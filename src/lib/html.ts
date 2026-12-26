@@ -9,7 +9,7 @@ export function sanitizeRichHtml(dirty: string): string {
       'blockquote', 'pre', 'code',
       'ul', 'ol', 'li',
       'a', 'img', 'figure', 'figcaption',
-      'video', 'source', 'iframe',
+      'video', 'audio', 'source', 'iframe',
       'table', 'thead', 'tbody', 'tr', 'th', 'td',
       'div',
     ],
@@ -17,6 +17,7 @@ export function sanitizeRichHtml(dirty: string): string {
       a: ['href', 'target', 'rel', 'title'],
       img: ['src', 'alt', 'title', 'width', 'height', 'loading'],
       video: ['src', 'poster', 'controls', 'playsinline', 'preload', 'width', 'height', 'loop', 'muted'],
+      audio: ['src', 'controls', 'preload', 'loop', 'data-title'],
       source: ['src', 'type'],
       iframe: ['src', 'title', 'width', 'height', 'allow', 'allowfullscreen', 'frameborder', 'scrolling'],
       h1: ['id', 'style'],
@@ -26,7 +27,7 @@ export function sanitizeRichHtml(dirty: string): string {
       p: ['style'],
       span: ['style'],
       mark: ['style', 'data-color'],
-      div: ['class', 'data-video-wrapper'],
+      div: ['class', 'data-video-wrapper', 'data-audio-card'],
       figure: ['class'],
       code: ['class'],
       pre: ['class'],
@@ -42,6 +43,7 @@ export function sanitizeRichHtml(dirty: string): string {
     allowedSchemesByTag: {
       img: ['http', 'https', 'data'],
       video: ['http', 'https'],
+      audio: ['http', 'https'],
       source: ['http', 'https'],
     },
     allowedStyles: {
@@ -69,6 +71,14 @@ export function sanitizeRichHtml(dirty: string): string {
           ...attribs,
           controls: 'controls',
           playsinline: 'true',
+          preload: attribs.preload || 'metadata',
+        },
+      }),
+      audio: (tagName, attribs) => ({
+        tagName,
+        attribs: {
+          ...attribs,
+          controls: 'controls',
           preload: attribs.preload || 'metadata',
         },
       }),

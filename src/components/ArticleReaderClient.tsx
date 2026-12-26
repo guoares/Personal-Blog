@@ -131,6 +131,19 @@ export function ArticleReaderClient({
     return () => el.removeEventListener('click', handleClick);
   }, [contentHtml]);
 
+  // Close lightbox or mobile TOC modal with Escape key
+  useEffect(() => {
+    if (!lightboxImg && !tocOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLightboxImg(null);
+        setTocOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxImg, tocOpen]);
+
   const cycleFontSize = () => {
     const next = (fontIdx + 1) % FONT_SIZES.length;
     setFontIdx(next);

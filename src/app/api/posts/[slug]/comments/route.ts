@@ -11,14 +11,23 @@ type CommentPostRow = {
   access_password: string;
 };
 
+function decodeSlug(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
 async function findAccessiblePost(slug: string): Promise<CommentPostRow | null> {
   const db = getDb();
+  const decoded = decodeSlug(slug);
   const nowIso = new Date().toISOString();
   const post = db
     .prepare(
       "SELECT id, title, slug, visibility, access_password FROM posts WHERE slug = ? AND status = 'published' AND published_at <= ? AND visibility != 'private'"
     )
-    .get(slug, nowIso) as CommentPostRow | undefined;
+    .get(decoded, nowIso) as CommentPostRow | undefined;
 
   if (!post) return null;
 

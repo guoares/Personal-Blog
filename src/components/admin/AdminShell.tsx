@@ -162,7 +162,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="admin-shell">
       <aside className="admin-sidebar">
-        <div style={{ padding: '4px 10px 14px', fontFamily: 'var(--font-serif)', fontWeight: 700, fontSize: '1.08rem' }}>
+        <div className="admin-sidebar-title">
           博主工作台
         </div>
         {ADMIN_NAV.map((item) => {
@@ -181,7 +181,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
           );
         })}
 
-        <div style={{ marginTop: 'auto', paddingTop: 14, borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div className="admin-sidebar-footer">
           <Link href="/" target="_blank" className="admin-nav-item">
             <ExternalLink size={16} />
             <span>查看博客前台</span>
@@ -202,3 +202,4 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
     </div>
   );
 }
+

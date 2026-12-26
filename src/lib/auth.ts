@@ -138,6 +138,24 @@ const rateStore = new Map<string, { count: number; resetAt: number }>();
 
 export function checkRateLimit(key: string, maxAttempts: number, windowMs: number): boolean {
   const now = Date.now();
+  if (rateStore.size > 2000) {
+    for (const [k, v] of rateStore.entries()) {
+      if (v.resetAt < now) {
+        rateStore.delete(k);
+      }
+    }
+    // Hard cap safeguard against sudden flood
+    if (rateStore.size > 5000) {
+      const excess = rateStore.size - 3000;
+      let removed = 0;
+      for (const k of rateStore.keys()) {
+        rateStore.delete(k);
+        removed += 1;
+        if (removed >= excess) break;
+      }
+    }
+  }
+
   const entry = rateStore.get(key);
   if (!entry || entry.resetAt < now) {
     rateStore.set(key, { count: 1, resetAt: now + windowMs });
@@ -149,3 +167,4 @@ export function checkRateLimit(key: string, maxAttempts: number, windowMs: numbe
   entry.count += 1;
   return true;
 }
+

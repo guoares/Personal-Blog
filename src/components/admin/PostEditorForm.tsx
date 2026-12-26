@@ -83,11 +83,12 @@ export function PostEditorForm({ initialPost }: PostEditorFormProps) {
   const [accessPassword, setAccessPassword] = useState(initialPost?.access_password || '');
   const [passwordHint, setPasswordHint] = useState(initialPost?.password_hint || '');
 
+  const [savedPublishedAt, setSavedPublishedAt] = useState(initialPost?.published_at || '');
   // Only pre-fill scheduledAt when the post has a future publish time
   const initialIsFuture =
-    initialPost?.published_at && new Date(initialPost.published_at).getTime() > Date.now();
+    Boolean(initialPost?.published_at && new Date(initialPost.published_at).getTime() > Date.now());
   const [scheduledAt, setScheduledAt] = useState(
-    initialIsFuture ? isoToDatetimeLocal(initialPost.published_at) : ''
+    initialIsFuture ? isoToDatetimeLocal(initialPost?.published_at) : ''
   );
 
   const [uploadingCover, setUploadingCover] = useState(false);
@@ -244,13 +245,14 @@ export function PostEditorForm({ initialPost }: PostEditorFormProps) {
 
     setSaving(true);
     try {
+      const savedWasFuture = Boolean(savedPublishedAt && new Date(savedPublishedAt).getTime() > Date.now());
       let publishedAtIso: string | undefined;
       if (scheduledAt) {
         const parsed = new Date(scheduledAt);
         if (!Number.isNaN(parsed.getTime())) {
           publishedAtIso = parsed.toISOString();
         }
-      } else if (targetStatus === 'published' && initialIsFuture) {
+      } else if (targetStatus === 'published' && savedWasFuture) {
         // User cleared a previous future schedule and wants immediate publish
         publishedAtIso = new Date().toISOString();
       }
@@ -288,6 +290,7 @@ export function PostEditorForm({ initialPost }: PostEditorFormProps) {
       setPostId(saved.id);
       setSlug(saved.slug);
       setStatus(saved.status);
+      setSavedPublishedAt(saved.published_at || '');
 
       try {
         localStorage.removeItem(autoSaveKey);

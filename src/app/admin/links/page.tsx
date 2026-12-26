@@ -131,7 +131,13 @@ export default function AdminLinksPage() {
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <div className="friend-icon">{link.icon || link.name.slice(0, 1)}</div>
+              <div className="friend-icon">
+                {link.icon && (link.icon.startsWith('/') || link.icon.startsWith('http')) ? (
+                  <img src={link.icon} alt={link.name} />
+                ) : (
+                  <span>{link.icon || link.name.slice(0, 1)}</span>
+                )}
+              </div>
               <div>
                 <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
                   <span>{link.name}</span>

@@ -22,16 +22,20 @@ export async function GET() {
   const pass = new PassThrough();
   const archive = archiver('zip', { zlib: { level: 6 } });
 
-  archive.on('error', (err) => {
-    pass.destroy(err);
-  });
-  archive.on('end', () => {
+  const cleanupSnapshot = () => {
     try {
       if (fs.existsSync(snapshotPath)) fs.unlinkSync(snapshotPath);
     } catch {
       // ignore cleanup errors
     }
+  };
+
+  archive.on('error', (err) => {
+    cleanupSnapshot();
+    pass.destroy(err);
   });
+  archive.on('end', cleanupSnapshot);
+  pass.on('close', cleanupSnapshot);
 
   archive.pipe(pass);
   archive.file(snapshotPath, { name: 'data/blog.db' });

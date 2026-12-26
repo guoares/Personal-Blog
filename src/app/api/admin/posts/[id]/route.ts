@@ -61,7 +61,11 @@ export async function PUT(
   }
 
   let slug = String(body.slug ?? current.slug).trim();
-  if (!slug) slug = slugify(title);
+  if (!slug) {
+    slug = slugify(title);
+  } else if (slug !== String(current.slug) && /[\s/\\?#%]/.test(slug)) {
+    slug = slugify(slug);
+  }
   const dup = db.prepare('SELECT id FROM posts WHERE slug = ? AND id != ?').get(slug, postId);
   if (dup) {
     slug = `${slug}-${Date.now().toString(36).slice(-4)}`;

@@ -486,6 +486,26 @@ export default function AdminSettingsPage() {
         )}
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+          <button
+            type="button"
+            className="btn btn-soft"
+            disabled={saving || testingNotify}
+            onClick={async () => {
+              setNotifyMsg('');
+              setNotifyErr('');
+              setSaving(true);
+              try {
+                const ok = await persistSettings();
+                if (ok) setNotifyMsg('提醒配置已保存！');
+                else setNotifyErr('保存失败，请重试');
+              } finally {
+                setSaving(false);
+              }
+            }}
+          >
+            <Save size={15} />
+            <span>仅保存配置</span>
+          </button>
           <button type="button" className="btn btn-primary" disabled={testingNotify} onClick={handleTestNotify}>
             <Send size={15} />
             <span>{testingNotify ? '保存并发送中...' : '保存并发送测试提醒'}</span>
@@ -593,6 +613,26 @@ export default function AdminSettingsPage() {
         )}
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+          <button
+            type="button"
+            className="btn btn-soft"
+            disabled={saving || runningCloudBackup}
+            onClick={async () => {
+              setCloudMsg('');
+              setCloudErr('');
+              setSaving(true);
+              try {
+                const ok = await persistSettings();
+                if (ok) setCloudMsg('云端备份配置已保存！');
+                else setCloudErr('保存失败，请重试');
+              } finally {
+                setSaving(false);
+              }
+            }}
+          >
+            <Save size={15} />
+            <span>仅保存配置</span>
+          </button>
           <button type="button" className="btn btn-primary" disabled={runningCloudBackup} onClick={handleRunCloudBackup}>
             <CloudUpload size={15} />
             <span>{runningCloudBackup ? '正在打包并上传云端...' : '保存并立即测试备份到云端'}</span>

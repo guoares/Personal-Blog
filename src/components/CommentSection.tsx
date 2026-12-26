@@ -128,24 +128,51 @@ export function CommentSection({ slug, initialComments, requireApproval }: Comme
         </p>
       ) : (
         <div>
-          {comments.map((cm) => (
-            <div key={cm.id} className={`comment-item ${cm.is_admin_reply ? 'admin-reply' : ''}`}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <strong style={{ fontSize: '0.94rem' }}>{cm.author_name}</strong>
-                  {cm.is_admin_reply ? (
-                    <span className="badge badge-accent">博主回复</span>
-                  ) : null}
+          {(() => {
+            const byId = new Set(comments.map((c) => c.id));
+            const childrenMap = new Map<number, Comment[]>();
+            const roots: Comment[] = [];
+
+            for (const cm of comments) {
+              if (cm.parent_id && byId.has(cm.parent_id)) {
+                const list = childrenMap.get(cm.parent_id) || [];
+                list.push(cm);
+                childrenMap.set(cm.parent_id, list);
+              } else {
+                roots.push(cm);
+              }
+            }
+
+            const renderItem = (cm: Comment, isNested = false) => (
+              <div
+                key={cm.id}
+                className={`comment-item ${cm.is_admin_reply || isNested ? 'admin-reply' : ''}`}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <strong style={{ fontSize: '0.94rem' }}>{cm.author_name}</strong>
+                    {cm.is_admin_reply ? (
+                      <span className="badge badge-accent">博主回复</span>
+                    ) : null}
+                  </div>
+                  <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                    {formatDateShort(cm.created_at)}
+                  </span>
                 </div>
-                <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                  {formatDateShort(cm.created_at)}
-                </span>
+                <p style={{ fontSize: '0.95rem', lineHeight: 1.7, whiteSpace: 'pre-wrap' }}>{cm.content}</p>
               </div>
-              <p style={{ fontSize: '0.95rem', lineHeight: 1.7, whiteSpace: 'pre-wrap' }}>{cm.content}</p>
-            </div>
-          ))}
+            );
+
+            return roots.map((root) => (
+              <React.Fragment key={root.id}>
+                {renderItem(root, false)}
+                {(childrenMap.get(root.id) || []).map((reply) => renderItem(reply, true))}
+              </React.Fragment>
+            ));
+          })()}
         </div>
       )}
     </section>
   );
 }
+

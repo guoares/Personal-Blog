@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic';
 export async function GET() {
   const settings = getSiteSettings();
   const baseUrl = (settings.site_url || 'https://blog.bh9fdz.cn').replace(/\/+$/, '');
-  const posts = getPublishedPosts();
+  const posts = getPublishedPosts({ excludePassword: true });
 
   const staticPages = ['', '/about'];
   const urls = [

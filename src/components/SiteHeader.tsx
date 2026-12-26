@@ -30,6 +30,21 @@ export function SiteHeader({ siteName, avatar }: SiteHeaderProps) {
     setMenuOpen(false);
   }, [pathname]);
 
+  const closeSearch = () => {
+    setSearchOpen(false);
+    setQuery('');
+    setResults([]);
+  };
+
+  useEffect(() => {
+    if (!searchOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeSearch();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [searchOpen]);
+
   useEffect(() => {
     if (!searchOpen) return;
     const trimmed = query.trim();
@@ -115,11 +130,11 @@ export function SiteHeader({ siteName, avatar }: SiteHeaderProps) {
       </header>
 
       {searchOpen && (
-        <div className="modal-backdrop" onClick={() => setSearchOpen(false)}>
+        <div className="modal-backdrop" onClick={closeSearch}>
           <div className="modal-panel" onClick={(e) => e.stopPropagation()}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 }}>
               <strong style={{ fontFamily: 'var(--font-serif)', fontSize: '1.08rem' }}>站内搜索</strong>
-              <button type="button" className="icon-btn" onClick={() => setSearchOpen(false)} aria-label="关闭搜索">
+              <button type="button" className="icon-btn" onClick={closeSearch} aria-label="关闭搜索">
                 <X size={17} />
               </button>
             </div>
@@ -139,8 +154,8 @@ export function SiteHeader({ siteName, avatar }: SiteHeaderProps) {
               {results.map((post) => (
                 <Link
                   key={post.id}
-                  href={`/posts/${post.slug}`}
-                  onClick={() => setSearchOpen(false)}
+                  href={`/posts/${encodeURIComponent(post.slug)}`}
+                  onClick={closeSearch}
                   style={{
                     padding: '12px 14px',
                     borderRadius: 10,

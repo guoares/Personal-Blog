@@ -748,16 +748,20 @@ export function getAnalyticsSummary(): AnalyticsSummary {
   const mobilePct = totalDevice > 0 ? Math.round((mobileCount / totalDevice) * 100) : 0;
   const desktopPct = totalDevice > 0 ? 100 - mobilePct : 0;
 
-  // Last 7 days trend
+  // Last 7 days trend (single aggregated query, full YYYY-MM-DD dates)
+  const oldestDate = getLocalDateStr(new Date(Date.now() - 6 * 86400_000));
+  const trendRows = db
+    .prepare(
+      'SELECT visit_date, COUNT(*) as pv, COUNT(DISTINCT visitor_hash) as uv FROM visit_logs WHERE visit_date >= ? GROUP BY visit_date'
+    )
+    .all(oldestDate) as Array<{ visit_date: string; pv: number; uv: number }>;
+  const trendMap = new Map(trendRows.map((r) => [r.visit_date, r]));
+
   const daily_trend: Array<{ date: string; pv: number; uv: number }> = [];
   for (let i = 6; i >= 0; i -= 1) {
     const dStr = getLocalDateStr(new Date(Date.now() - i * 86400_000));
-    const r = db
-      .prepare(
-        'SELECT COUNT(*) as pv, COUNT(DISTINCT visitor_hash) as uv FROM visit_logs WHERE visit_date = ?'
-      )
-      .get(dStr) as { pv: number; uv: number };
-    daily_trend.push({ date: dStr.slice(5), pv: r.pv || 0, uv: r.uv || 0 });
+    const r = trendMap.get(dStr);
+    daily_trend.push({ date: dStr, pv: r?.pv || 0, uv: r?.uv || 0 });
   }
 
   return {

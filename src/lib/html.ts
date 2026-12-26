@@ -150,22 +150,34 @@ export function slugify(input: string): string {
   return `p-${Date.now().toString(36)}`;
 }
 
+function getBeijingDateParts(iso: string): { y: string; m: string; day: string } | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(d);
+  const y = parts.find((p) => p.type === 'year')?.value;
+  const m = parts.find((p) => p.type === 'month')?.value;
+  const day = parts.find((p) => p.type === 'day')?.value;
+  if (!y || !m || !day) return null;
+  return { y, m, day };
+}
+
 export function formatDateCN(iso: string): string {
   if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}年${m}月${day}日`;
+  const p = getBeijingDateParts(iso);
+  if (!p) return iso.slice(0, 10);
+  return `${p.y}年${p.m}月${p.day}日`;
 }
 
 export function formatDateShort(iso: string): string {
   if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
+  const p = getBeijingDateParts(iso);
+  if (!p) return iso.slice(0, 10);
+  return `${p.y}-${p.m}-${p.day}`;
 }
+

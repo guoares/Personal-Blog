@@ -47,9 +47,12 @@ export async function generateMetadata({
   const cover = post.cover_image || settings.blogger_avatar || '/images/seed/avatar.jpg';
   const absoluteCover = cover.startsWith('http') ? cover : `${baseUrl}${cover}`;
 
+  const shouldNoIndex = isPassword || isPrivate || isDraft || isScheduled;
+
   return {
     title: post.title,
     description,
+    ...(shouldNoIndex ? { robots: { index: false, follow: false } } : {}),
     openGraph: {
       type: 'article',
       title: post.title,

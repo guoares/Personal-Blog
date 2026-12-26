@@ -1195,6 +1195,22 @@ video {
   gap: 6px;
 }
 
+.admin-sidebar-title {
+  padding: 4px 10px 14px;
+  font-family: var(--font-serif);
+  font-weight: 700;
+  font-size: 1.08rem;
+}
+
+.admin-sidebar-footer {
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .admin-nav-item {
   display: flex;
   align-items: center;
@@ -1444,15 +1460,32 @@ video {
 
   .admin-sidebar {
     flex-direction: row;
+    align-items: center;
     overflow-x: auto;
     border-right: 0;
     border-bottom: 1px solid var(--border);
     padding: 10px 12px;
   }
 
+  .admin-sidebar-title {
+    display: none;
+  }
+
+  .admin-sidebar-footer {
+    margin-top: 0;
+    padding-top: 0;
+    padding-left: 8px;
+    border-top: 0;
+    border-left: 1px solid var(--border);
+    flex-direction: row;
+    align-items: center;
+    flex-shrink: 0;
+  }
+
   .admin-nav-item {
     white-space: nowrap;
     padding: 8px 12px;
+    flex-shrink: 0;
   }
 
   .admin-main {

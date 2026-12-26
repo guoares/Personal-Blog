@@ -2,40 +2,52 @@ import archiver from 'archiver';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import { Readable } from 'stream';
 import { getAdminSiteSettings, getDb, getUploadsDir } from './db';
 
 export async function buildBackupZipToTemp(): Promise<{ zipPath: string; filename: string; size: number }> {
   const db = getDb();
   const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
   const filename = `personal-blog-backup-${stamp}.zip`;
-  const snapshotPath = path.join(os.tmpdir(), `blog-snap-${Date.now()}.db`);
+  const snapshotPath = path.join(os.tmpdir(), `blog-snap-${Date.now()}-${Math.random().toString(36).slice(2, 7)}.db`);
   const zipPath = path.join(os.tmpdir(), filename);
 
-  const escapedPath = snapshotPath.replace(/'/g, "''");
-  db.exec(`VACUUM INTO '${escapedPath}'`);
-
-  await new Promise<void>((resolve, reject) => {
-    const output = fs.createWriteStream(zipPath);
-    const archive = archiver('zip', { zlib: { level: 6 } });
-
-    output.on('close', () => resolve());
-    output.on('error', reject);
-    archive.on('error', reject);
-
-    archive.pipe(output);
-    archive.file(snapshotPath, { name: 'data/blog.db' });
-
-    const uploadsDir = getUploadsDir();
-    if (fs.existsSync(uploadsDir)) {
-      archive.directory(uploadsDir, 'data/uploads');
-    }
-    archive.finalize();
-  });
-
   try {
-    if (fs.existsSync(snapshotPath)) fs.unlinkSync(snapshotPath);
-  } catch {
-    // ignore cleanup error
+    const escapedPath = snapshotPath.replace(/'/g, "''");
+    db.exec(`VACUUM INTO '${escapedPath}'`);
+
+    await new Promise<void>((resolve, reject) => {
+      const output = fs.createWriteStream(zipPath);
+      const archive = archiver('zip', { zlib: { level: 6 } });
+
+      output.on('close', () => resolve());
+      output.on('error', reject);
+      archive.on('error', reject);
+
+      archive.pipe(output);
+      archive.file(snapshotPath, { name: 'data/blog.db' });
+
+      const uploadsDir = getUploadsDir();
+      if (fs.existsSync(uploadsDir)) {
+        archive.directory(uploadsDir, 'data/uploads');
+      }
+      archive.finalize();
+    });
+  } catch (err) {
+    if (fs.existsSync(zipPath)) {
+      try {
+        fs.unlinkSync(zipPath);
+      } catch {
+        // ignore
+      }
+    }
+    throw err;
+  } finally {
+    try {
+      if (fs.existsSync(snapshotPath)) fs.unlinkSync(snapshotPath);
+    } catch {
+      // ignore cleanup error
+    }
   }
 
   const size = fs.statSync(zipPath).size;
@@ -77,17 +89,21 @@ export async function runWebDavCloudBackup(override?: {
     zipPath = built.zipPath;
 
     const targetUrl = `${baseUrl}/${built.filename}`;
-    const fileBuf = fs.readFileSync(zipPath);
-    const putRes = await fetch(targetUrl, {
+    // Stream ZIP directly from disk so VPS RAM stays flat even with hundreds of MB of videos
+    const fileStream = fs.createReadStream(zipPath);
+    const webBody = Readable.toWeb(fileStream) as unknown as BodyInit;
+    const putInit: RequestInit & { duplex: 'half' } = {
       method: 'PUT',
       headers: {
         Authorization: authHeader,
         'Content-Type': 'application/zip',
-        'Content-Length': String(fileBuf.length),
+        'Content-Length': String(built.size),
       },
-      body: fileBuf,
-      signal: AbortSignal.timeout(120000),
-    });
+      body: webBody,
+      duplex: 'half',
+      signal: AbortSignal.timeout(300000),
+    };
+    const putRes = await fetch(targetUrl, putInit);
 
     if (!putRes.ok && putRes.status !== 201 && putRes.status !== 204) {
       const msg = `云端上传失败（HTTP ${putRes.status}），请检查 WebDAV 地址和权限`;
